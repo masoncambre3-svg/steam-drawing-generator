@@ -46,7 +46,9 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   // ------------------------------------------------------------ U-tube exchanger, horizontal, channel on the left
-  // Origin: channel bonnet tangent line, on the centreline. Steam in the shell, process in the tubes.
+  // Origin: channel bonnet tangent line, on the centreline. Steam in the shell, process in the tubes; or, with
+  // side "Steam in the tubes" (Mason, 2026-11-30), steam in and condensate out on the channel and the process
+  // through the shell (in at the bottom of the far end, out at the top by the tubesheet, counterflow).
   function utube(p, variant) {
     const b = Builder(), D = p.D, R = D / 2, h = D / 4, L = p.L, C = p.C;
     const f = Math.max(60, 0.12 * D), Rf = R + Math.max(50, 0.11 * D), x0 = C + f, x1 = x0 + L;
@@ -61,18 +63,29 @@
     b.hidden.push([[xt, -ri], [xb, -ri], ...arc(xb, 0, ri, ri, -PI / 2, PI / 2), [xt, ri]]);
     const nb = Math.max(1, Math.floor((xb - x0) / Math.max(D, 300)));                          // segmental baffles
     for (let i = 1; i <= nb; i++) { const x = x0 + (xb - x0) * i / (nb + 1), up = i % 2; b.hidden.push([[x, up ? -R * 0.92 : -R * 0.45], [x, up ? R * 0.45 : R * 0.92]]); }
-    const steam = noz(b, x0 + Math.max(1.5 * od(p.ns), 0.12 * L), -R, [0, -1], p.ns);
-    const cond = noz(b, x1 - Math.max(1.5 * od(p.nc), 0.08 * L), R, [0, 1], p.nc);
-    const tin = noz(b, C / 2, -R, [0, -1], p.nt), tout = noz(b, C / 2, R, [0, 1], p.nt);
+    const tubes = p.side === "Steam in the tubes";
+    let ports, under;                                       // under: the nozzle size on the bottom of the shell
+    if (!tubes) {
+      const steam = noz(b, x0 + Math.max(1.5 * od(p.ns), 0.12 * L), -R, [0, -1], p.ns);
+      const cond = noz(b, x1 - Math.max(1.5 * od(p.nc), 0.08 * L), R, [0, 1], p.nc);
+      const tin = noz(b, C / 2, -R, [0, -1], p.nt), tout = noz(b, C / 2, R, [0, 1], p.nt);
+      ports = [steam, cond, tin, tout]; under = p.nc;
+    } else {
+      const steam = noz(b, C / 2, -R, [0, -1], p.ns), cond = noz(b, C / 2, R, [0, 1], p.nc);
+      const pin = noz(b, x1 - Math.max(1.5 * od(p.nt), 0.08 * L), R, [0, 1], p.nt);
+      const pout = noz(b, x0 + Math.max(1.5 * od(p.nt), 0.12 * L), -R, [0, -1], p.nt);
+      ports = [steam, cond, pin, pout]; under = p.nt;
+    }
     if (variant === "on saddles") {
-      const S = Math.max(p.S, (F150[p.nc] || [0, 15])[1] + Math.max(100, 2.5 * od(p.nc)) + 40), w = Math.max(150, 0.18 * D), sp = 0.06 * D;
+      const S = Math.max(p.S, (F150[under] || [0, 15])[1] + Math.max(100, 2.5 * od(under)) + 40), w = Math.max(150, 0.18 * D), sp = 0.06 * D;
       for (const x of [x0 + 0.2 * L, x0 + 0.72 * L]) {
         b.shapes.push([[x - w / 2, R - 1], [x + w / 2, R - 1], [x + w / 2 + sp, R + S - 15], [x - w / 2 - sp, R + S - 15]]);
         b.shapes.push(rect(x - w / 2 - sp - 20, R + S - 15, w + 2 * sp + 40, 15));
       }
     }
-    return finish(b, { "Shell OD": D, "Shell length": L, "Channel length": C, "Overall length": r2(x1 + 2 * h) },
-      [steam, cond, tin, tout], [{ k: "L", p: [x1 + h, 0], u: [1, 0], f: 1 }, { k: "D", p: [x0 + L / 2, -R], u: [0, -1], f: 2 }]);
+    return finish(b, { "Shell OD": D, "Shell length": L, "Channel length": C, "Overall length": r2(x1 + 2 * h),
+      "Steam side": tubes ? "Tubes" : "Shell", "Process side": tubes ? "Shell" : "Tubes" },
+      ports, [{ k: "L", p: [x1 + h, 0], u: [1, 0], f: 1 }, { k: "D", p: [x0 + L / 2, -R], u: [0, -1], f: 2 }]);
   }
 
   // ------------------------------------------------------------ open tank with a helical steam coil (coil dashed)
@@ -193,11 +206,12 @@
   window.EQUIP = {
     UTUBE: { name: "U-tube exchanger", type: "Shell and tube, U-tube bundle, horizontal", build: utube,
       variants: ["on saddles", "no saddles"], variantLabel: "Supports",
-      defaults: { D: 18 * IN, L: 96 * IN, C: 18 * IN, S: 16 * IN, ns: '4"', nc: '1-1/2"', nt: '3"' },
-      fields: [{ k: "D", label: "Shell OD", t: "len", min: 150, max: 3000 }, { k: "L", label: "Shell length", t: "len", min: 300, max: 15000 },
+      defaults: { D: 18 * IN, L: 96 * IN, C: 18 * IN, S: 16 * IN, ns: '4"', nc: '1-1/2"', nt: '3"', side: "Steam in the shell" },
+      fields: [{ k: "side", label: "Steam side", t: "nps", opts: ["Steam in the shell", "Steam in the tubes"] },
+        { k: "D", label: "Shell OD", t: "len", min: 150, max: 3000 }, { k: "L", label: "Shell length", t: "len", min: 300, max: 15000 },
         { k: "C", label: "Channel length", t: "len", min: 100, max: 3000 }, { k: "S", label: "Saddle height", t: "len", min: 100, max: 3000 },
-        { k: "ns", label: "Steam inlet", t: "nps", opts: nps }, { k: "nc", label: "Condensate outlet", t: "nps", opts: nps }, { k: "nt", label: "Tube side nozzles", t: "nps", opts: nps }],
-      note: "Drawn from the sizes you enter. Steam in the shell (inlet top, near the tubesheet; condensate out bottom, far end), process through the tubes (both nozzles on the channel). The U-tube bundle and baffles are dashed. Connections: steam in, condensate out, tube side in, tube side out. Drag the end or top handle to stretch it." },
+        { k: "ns", label: "Steam inlet", t: "nps", opts: nps }, { k: "nc", label: "Condensate outlet", t: "nps", opts: nps }, { k: "nt", label: "Process nozzles", t: "nps", opts: nps }],
+      note: "Drawn from the sizes you enter. Steam side: in the shell (steam in at the top near the tubesheet, condensate out at the bottom of the far end; process through the tubes, both nozzles on the channel), or in the tubes (steam in at the top of the channel, condensate out at the bottom of the channel; process through the shell, in at the bottom of the far end, out at the top near the tubesheet). The U-tube bundle and baffles are dashed. Connections: steam in, condensate out, process in, process out. Drag the end or top handle to stretch it." },
     TANKCOIL: { name: "Open tank, helical coil", type: "Open top tank with a steam coil (coil shown dashed)", build: tankcoil,
       variants: ["on floor", "on legs"], variantLabel: "Supports",
       defaults: { D: 48 * IN, H: 60 * IN, Dc: 36 * IN, Hc: 24 * IN, N: 6, gap: 6 * IN, Lg: 12 * IN, nps: '1-1/2"' },

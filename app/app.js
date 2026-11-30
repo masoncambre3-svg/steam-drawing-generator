@@ -534,8 +534,16 @@ function snapTargets(skip) {
   for (const it of doc.items) {
     if (skipped(it.id) || !valid(it)) continue;
     if (it.type === "sym") {
-      const T = symXform(it);
-      for (const p of symOf(it).ports) { const w = T(p); if (p.length > 2) w.push(it.rot + (it.flip ? 180 - p[2] : p[2])); t.push(w); }
+      const T = symXform(it), sp = symOf(it).ports;
+      // straight-through products: the inlet and outlet point out along the product, so a pipe started there leaves in
+      // line with it at any angle the product is turned to (Mason, 2026-11-30: products turn 1-360 degrees)
+      const thru = sp.length >= 2 && (Math.abs(sp[0][1] - sp[1][1]) < 0.5 || Math.abs(sp[0][0] - sp[1][0]) < 0.5) && Math.hypot(sp[1][0] - sp[0][0], sp[1][1] - sp[0][1]) > 1;
+      sp.forEach((p, i) => {
+        const w = T(p);
+        if (p.length > 2) w.push(it.rot + (it.flip ? 180 - p[2] : p[2]));
+        else if (thru && i < 2) { const o = T(sp[1 - i]); w.push(Math.round(Math.atan2(w[1] - o[1], w[0] - o[0]) * 18000 / Math.PI) / 100); }
+        t.push(w);
+      });
     }
     if (it.type === "pipe") t.push(it.pts[0], it.pts[it.pts.length - 1]);
   }
@@ -1075,9 +1083,18 @@ function panel() {
     swatches($("symColors"), tgt.color, v => set("color", v));
     // angle of the selected product, in 45° steps (any other angle, e.g. from a pipe it was dropped on, shows as is)
     $("symRotRow").hidden = $("symRot").hidden = !editing;
+    // any angle can be typed (Mason, 2026-11-30: "1 to 360 degrees"); the chips are the 45° shortcuts
     if (editing) {
       const cur = Math.round(((sel.rot % 360) + 360) % 360 * 100) / 100, steps = [0, 45, 90, 135, 180, 225, 270, 315];
-      chipRow($("symRot"), steps.includes(cur) ? steps : [...steps, cur].sort((a, b) => a - b), cur, v => { sel.rot = v; commit(); }, v => `${v}°`);
+      chipRow($("symRot"), steps, cur, v => { sel.rot = v; commit(); }, v => `${v}°`);
+      const inp = $("symRotVal");
+      if (document.activeElement !== inp) inp.value = cur;
+      inp.onchange = () => {
+        const v = +inp.value;
+        if (inp.value === "" || isNaN(v)) { say(`"${inp.value}" isn't an angle I can read. Type 0 to 360.`, "warn"); panel(); return; }
+        sel.rot = Math.round((((v % 360) + 360) % 360) * 100) / 100; commit();
+      };
+      inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); };
     }
     const s = p.eq ? eqSym(p.id, editing ? sel.prm || {} : ui.pick.prms[p.id], tgt.variant) : lookup(`${tgt.product}|${tgt.size}|${tgt.variant}`);
     $("symArrow").checked = !!tgt.arrow; $("symArrowWrap").hidden = !(s && s.arrow);

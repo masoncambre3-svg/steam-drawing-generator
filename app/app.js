@@ -1073,6 +1073,12 @@ function panel() {
     chipRow($("symMat"), ["", ...MATERIALS.map(m => m[0])], tgt.mat || "", v => { tgt.mat = v; if (v) tgt.color = MATERIALS.find(m => m[0] === v)[2]; if (editing) commit(); else panel(); },
       v => v ? matName(v) : "None");
     swatches($("symColors"), tgt.color, v => set("color", v));
+    // angle of the selected product, in 45° steps (any other angle, e.g. from a pipe it was dropped on, shows as is)
+    $("symRotRow").hidden = $("symRot").hidden = !editing;
+    if (editing) {
+      const cur = Math.round(((sel.rot % 360) + 360) % 360 * 100) / 100, steps = [0, 45, 90, 135, 180, 225, 270, 315];
+      chipRow($("symRot"), steps.includes(cur) ? steps : [...steps, cur].sort((a, b) => a - b), cur, v => { sel.rot = v; commit(); }, v => `${v}°`);
+    }
     const s = p.eq ? eqSym(p.id, editing ? sel.prm || {} : ui.pick.prms[p.id], tgt.variant) : lookup(`${tgt.product}|${tgt.size}|${tgt.variant}`);
     $("symArrow").checked = !!tgt.arrow; $("symArrowWrap").hidden = !(s && s.arrow);
     $("symArrow").onchange = e => set("arrow", e.target.checked);
@@ -1353,14 +1359,20 @@ function dup() {
 function group() { const m = selItems(); if (m.length < 2) return; const g = nextGrp(); m.forEach(i => { i.grp = g; }); commit(); say(`Grouped ${m.length} items.`, "ok"); }
 function ungroup() { const m = selItems(); if (!m.some(i => i.grp)) return; [...m, ...hiddenMates(m)].forEach(i => { delete i.grp; }); commit(); say("Ungrouped.", "ok"); }
 // several items: turn 90 degrees clockwise about the middle of the selection
-function rotateSet(m) {
+// turn a set of items together by deg (90, or 45 with Shift) about the middle of the set
+function rotateSet(m, deg) {
+  deg = deg || 90;
   const B = m.map(bboxOf), cx = gridSnap((Math.min(...B.map(q => q[0])) + Math.max(...B.map(q => q[2]))) / 2), cy = gridSnap((Math.min(...B.map(q => q[1])) + Math.max(...B.map(q => q[3]))) / 2);
-  const R = p => [Math.round((cx - (p[1] - cy)) * 100) / 100, Math.round((cy + (p[0] - cx)) * 100) / 100];
+  const co = Math.cos(deg * Math.PI / 180), si = Math.sin(deg * Math.PI / 180);
+  const R = p => [Math.round((cx + (p[0] - cx) * co - (p[1] - cy) * si) * 100) / 100, Math.round((cy + (p[0] - cx) * si + (p[1] - cy) * co) * 100) / 100];
   for (const it of m) {
-    if (it.type === "shape") { shapeTurn(it, 90, [cx, cy]); continue; }
+    if (it.type === "shape") { shapeTurn(it, deg, [cx, cy]); continue; }
     if (it.type === "pipe") it.pts = it.pts.map(R);
-    else if (it.type === "arrow" || it.type === "dim") { it.a = R(it.a); it.b = R(it.b); if (it.type === "dim" && it.mode !== "aligned") it.mode = it.mode === "h" ? "v" : "h"; }
-    else { [it.x, it.y] = R([it.x, it.y]); if (it.type === "sym") it.rot = (it.rot + 90) % 360; }
+    else if (it.type === "arrow" || it.type === "dim") {
+      it.a = R(it.a); it.b = R(it.b);
+      if (it.type === "dim" && it.mode !== "aligned") it.mode = deg % 180 === 90 ? (it.mode === "h" ? "v" : "h") : "aligned";
+    }
+    else { [it.x, it.y] = R([it.x, it.y]); if (it.type === "sym") it.rot = ((it.rot + deg) % 360 + 360) % 360; }
   }
   commit();
 }
@@ -1384,11 +1396,13 @@ function typedRun(L) {
   const p = [Math.round((a[0] + u[0] * L) * 100) / 100, Math.round((a[1] + u[1] * L) * 100) / 100];
   d.pts.push(p); ui.cursor = [p[0] + u[0] * 0.001, p[1] + u[1] * 0.001]; draw();
 }
-function rotate() {
-  const m = selItems(); if (m.length > 1) { rotateSet(m); return; }
+// R / Rotate: 90°; with Shift: 45° (Mason, 2026-11-30). A pipe always turns 45° about its first point.
+function rotate(e) {
+  const deg = e && e.shiftKey ? 45 : 90;
+  const m = selItems(); if (m.length > 1) { rotateSet(m, deg); return; }
   const s = selected(); if (!s) return;
-  if (s.type === "sym") { s.rot = (s.rot + 90) % 360; commit(); }
-  else if (s.type === "shape") { shapeTurn(s, 90); commit(); }
+  if (s.type === "sym") { s.rot = ((s.rot + deg) % 360 + 360) % 360; commit(); }
+  else if (s.type === "shape") { shapeTurn(s, deg); commit(); }
   else if (s.type === "pipe") {                           // 45 degrees about the first point
     const o = s.pts[0], c = Math.SQRT1_2;
     s.pts = s.pts.map(p => { const x = p[0] - o[0], y = p[1] - o[1]; return [Math.round((o[0] + x * c - y * c) * 100) / 100, Math.round((o[1] + x * c + y * c) * 100) / 100]; });
@@ -1626,7 +1640,7 @@ window.addEventListener("keydown", e => {
   else if (mod && k === "z") { e.preventDefault(); step(e.shiftKey ? 1 : -1); }
   else if (mod && k === "y") { e.preventDefault(); step(1); }
   else if (mod && k === "d") { e.preventDefault(); dup(); }
-  else if (k === "r" && !mod) rotate(); else if (k === "m" && !mod) mirror();
+  else if (k === "r" && !mod) rotate(e); else if (k === "m" && !mod) mirror();
   else if (k === "v" && !mod) setTool("select"); else if (k === "p" && !mod) setTool("pipe"); else if (k === "t" && !mod) setTool("text");
   else if ((k === "h" && !mod) || k === "home") goHome();
   else if (k === "d" && !mod) setTool("dim"); else if (k === "s" && !mod) setTool("shape");
@@ -2165,7 +2179,7 @@ $("runLen").addEventListener("keydown", e => {
     const L = parseLen(t); if (L) { typedRun(L); e.target.value = ""; } else say(`"${t}" isn't a length I can read. Try 24, 2'-6" or 600mm.`, "warn"); }
   else if (e.key === "Escape") { e.target.value = ""; e.target.blur(); }
 });
-$("bRot").addEventListener("click", rotate); $("bFlip").addEventListener("click", mirror); $("bDup").addEventListener("click", dup); $("bDel").addEventListener("click", del);
+$("bRot").addEventListener("click", e => rotate(e)); $("bFlip").addEventListener("click", mirror); $("bDup").addEventListener("click", dup); $("bDel").addEventListener("click", del);
 $("bUndo").addEventListener("click", () => step(-1)); $("bRedo").addEventListener("click", () => step(1));
 $("bIn").addEventListener("click", () => zoom(1.25)); $("bOut").addEventListener("click", () => zoom(0.8)); $("bFit").addEventListener("click", () => { fit(); draw(); });
 $("shade").addEventListener("change", e => { doc.style.shade = e.target.checked; commit(); });

@@ -550,3 +550,4 @@ previews. apptest.py also needs `playwright` and Chrome.
   First run changed 176 drawings across 18 products; before it, ODs were already right except FTC80 (+4 / +5 mm),
   thicknesses were up to 8 mm out (TD120M, LCV-FL, TDC46M, TD62M-FL, FIG34/36, S5/S6, S4A-FL 150).
 - Home button (2026-11-30): `goHome()` in app.js, button #bHome and the H / Home keys: closes dialogs, drops any draft or drag, Select tool, clears the selection, first family (Steam traps), side panel shown and scrolled up, fit. Doesn't change the drawing.
+- 45° turns (2026-11-30): R / Rotate = 90°, Shift+R / Shift+click = 45° (`rotate(e)`, `rotateSet(m, deg)`; a dimension that isn't aligned becomes aligned on a 45° group turn). The selected product's panel has an Angle row (#symRot, 0-315° chips; an odd angle from a pipe drop shows as its own chip). Product geometry was already angle-general (symXform, symBox, ports).

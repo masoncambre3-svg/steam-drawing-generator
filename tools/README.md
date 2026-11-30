@@ -549,3 +549,4 @@ previews. apptest.py also needs `playwright` and Chrome.
   nothing (checked). It is also called from `make_packs.parts()`, so a re-trace gets the same flanges.
   First run changed 176 drawings across 18 products; before it, ODs were already right except FTC80 (+4 / +5 mm),
   thicknesses were up to 8 mm out (TD120M, LCV-FL, TDC46M, TD62M-FL, FIG34/36, S5/S6, S4A-FL 150).
+- Home button (2026-11-30): `goHome()` in app.js, button #bHome and the H / Home keys: closes dialogs, drops any draft or drag, Select tool, clears the selection, first family (Steam traps), side panel shown and scrolled up, fit. Doesn't change the drawing.

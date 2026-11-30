@@ -1628,6 +1628,7 @@ window.addEventListener("keydown", e => {
   else if (mod && k === "d") { e.preventDefault(); dup(); }
   else if (k === "r" && !mod) rotate(); else if (k === "m" && !mod) mirror();
   else if (k === "v" && !mod) setTool("select"); else if (k === "p" && !mod) setTool("pipe"); else if (k === "t" && !mod) setTool("text");
+  else if ((k === "h" && !mod) || k === "home") goHome();
   else if (k === "d" && !mod) setTool("dim"); else if (k === "s" && !mod) setTool("shape");
 });
 
@@ -2108,7 +2109,7 @@ for (const k of Object.keys(SHEET0().f)) $("sh_" + k).addEventListener("input", 
 // Keep this list in step with the keydown handler above.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const KEYS = [
-  ["Tools", [["V", "Select"], ["P", "Pipe"], ["T", "Text"], ["D", "Dimension"], ["S", "Shapes and steam effects"], ["Esc", "Cancel what you're drawing, or back to Select"]]],
+  ["Tools", [["H", "Home: back to the start, Add a product, whole drawing in view"], ["V", "Select"], ["P", "Pipe"], ["T", "Text"], ["D", "Dimension"], ["S", "Shapes and steam effects"], ["Esc", "Cancel what you're drawing, or back to Select"]]],
   ["Editing", [["R", "Rotate"], ["M", "Mirror"], ["Delete|Backspace", "Delete"],
     ["Ctrl+D", "Duplicate"], ["Ctrl+A", "Select everything"], ["Ctrl+G", "Group"], ["Ctrl+Shift+G", "Ungroup"]]],
   ["Copy and undo", [["Ctrl+C", "Copy, works across drawings"], ["Ctrl+X", "Cut"], ["Ctrl+V", "Paste"],
@@ -2139,6 +2140,22 @@ function pickFamily(v) {
   if (!grey(v) && grey(ui.pick.family) && ui.pick.prevColor) { ui.pick.color = ui.pick.prevColor; ui.pick.mat = ui.pick.prevMat || ""; }
   ui.pick.family = v;
 }
+// Home (Mason, 2026-11-30: "sometimes it does not go back to the main screen correctly"): one press back to the start
+// state whatever mode the app was left in -- dialogs closed, any pipe / shape / drag in progress dropped, Select
+// tool, nothing selected, side panel showing Add a product (first family, Steam traps) scrolled to the top, and the
+// whole drawing in view. The drawing itself is not touched.
+function goHome() {
+  document.querySelectorAll("dialog[open]").forEach(d => d.close());
+  if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
+  ui.drag = null; ui.draft = null; ui.cursor = null; lastGuide = null;
+  ui.tool = "select"; selectIds([]);
+  if (ui.pick.family !== LIB.families[0]) pickFamily(LIB.families[0]);
+  ui.pick.prevFamily = null;
+  if (document.querySelector(".cols").classList.contains("noside")) setSide(true);
+  $("side").scrollTop = 0; window.scrollTo(0, 0);
+  fit(); refresh(); say("Home: Select tool, Add a product, whole drawing in view.", "ok");
+}
+$("bHome").addEventListener("click", goHome);
 $("tFit").addEventListener("click", () => { if (ui.pick.family !== "Fittings") { ui.pick.prevFamily = ui.pick.family; pickFamily("Fittings"); } setTool("select"); });
 $("tSelect").addEventListener("click", () => { if (ui.pick.family === "Fittings") pickFamily(ui.pick.prevFamily && ui.pick.prevFamily !== "Fittings" ? ui.pick.prevFamily : LIB.families[0]); setTool("select"); });
 $("addBtn").addEventListener("click", addProduct);

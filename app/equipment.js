@@ -46,46 +46,145 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   // ------------------------------------------------------------ U-tube exchanger, horizontal, channel on the left
-  // Origin: channel bonnet tangent line, on the centreline. Steam in the shell, process in the tubes; or, with
-  // side "Steam in the tubes" (Mason, 2026-11-30), steam in and condensate out on the channel and the process
-  // through the shell (in at the bottom of the far end, out at the top by the tubesheet, counterflow).
-  function utube(p, variant) {
-    const b = Builder(), D = p.D, R = D / 2, h = D / 4, L = p.L, C = p.C;
-    const f = Math.max(60, 0.12 * D), Rf = R + Math.max(50, 0.11 * D), x0 = C + f, x1 = x0 + L;
-    b.shapes.push([...arc(0, 0, h, R, PI / 2, 1.5 * PI), [C, -R], [C, R]]);                 // bonnet head + channel
-    b.shapes.push(rect(C, -Rf, f, 2 * Rf));                                                    // girth flanges + tubesheet
-    b.lines.push([[C + f * 0.4, -Rf], [C + f * 0.4, Rf]], [[C + f * 0.6, -Rf], [C + f * 0.6, Rf]]);
-    b.shapes.push([[x0, -R], [x1, -R], ...arc(x1, 0, h, R, -PI / 2, PI / 2), [x0, R]]);        // shell + far head
-    b.lines.push([[0, -R], [0, R]], [[x1, -R], [x1, R]]);                                      // head tangent lines
-    b.hidden.push([[0, 0], [C, 0]]);                                                           // pass partition
-    const ro = 0.36 * D, ri = 0.1 * D, xb = x1 - 0.03 * L - ro, xt = C + f * 0.5;              // U-tube bundle envelope
-    b.hidden.push([[xt, -ro], [xb, -ro], ...arc(xb, 0, ro, ro, -PI / 2, PI / 2), [xt, ro]]);
-    b.hidden.push([[xt, -ri], [xb, -ri], ...arc(xb, 0, ri, ri, -PI / 2, PI / 2), [xt, ri]]);
-    const nb = Math.max(1, Math.floor((xb - x0) / Math.max(D, 300)));                          // segmental baffles
-    for (let i = 1; i <= nb; i++) { const x = x0 + (xb - x0) * i / (nb + 1), up = i % 2; b.hidden.push([[x, up ? -R * 0.92 : -R * 0.45], [x, up ? R * 0.45 : R * 0.92]]); }
-    const tubes = p.side === "Steam in the tubes";
-    let ports, under;                                       // under: the nozzle size on the bottom of the shell
-    if (!tubes) {
-      const steam = noz(b, x0 + Math.max(1.5 * od(p.ns), 0.12 * L), -R, [0, -1], p.ns);
-      const cond = noz(b, x1 - Math.max(1.5 * od(p.nc), 0.08 * L), R, [0, 1], p.nc);
-      const tin = noz(b, C / 2, -R, [0, -1], p.nt), tout = noz(b, C / 2, R, [0, 1], p.nt);
-      ports = [steam, cond, tin, tout]; under = p.nc;
-    } else {
-      const steam = noz(b, C / 2, -R, [0, -1], p.ns), cond = noz(b, C / 2, R, [0, 1], p.nc);
-      const pin = noz(b, x1 - Math.max(1.5 * od(p.nt), 0.08 * L), R, [0, 1], p.nt);
-      const pout = noz(b, x0 + Math.max(1.5 * od(p.nt), 0.12 * L), -R, [0, -1], p.nt);
-      ports = [steam, cond, pin, pout]; under = p.nt;
+  // Drawn as a cutaway section (Mason, 2026-11-30: "make this heat exchanger look a little more realistic"): shell
+  // and heads with wall thickness, bonnet channel with its pass partition, channel flange / tubesheet / shell flange
+  // clamped by studs, the U-tube bundle as real tubes through segmental baffles, an impingement plate under a shell
+  // steam inlet, nozzle bores open to the inside, saddles with base plates and ribs.
+  // Fluids (p.fluids "Coloured"): steam red, product green, condensate blue. p.side: steam in the shell (process in
+  // the tubes) or in the tubes (process in the shell). p.cond "Stalled": condensate backs up on the steam side to
+  // p.lvl % of the inside height -- with steam in the shell the bottom of the shell floods round the lower tubes;
+  // with steam in the tubes the outlet half of the channel and the lower tube legs flood.
+  // Origin: channel bonnet tangent line, on the centreline. Connections: steam in, condensate out, process in, out.
+  const FLUID = { steam: "#ee6b5f", product: "#5fbf6a", cond: "#4c93e2", plain: "#eef2f6" };
+  // the part of polygon P below (y >= yL, ab = false) or above (y <= yL, ab = true) a level line
+  function clipY(P, yL, ab) {
+    const inside = q => ab ? q[1] <= yL : q[1] >= yL, out = [];
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], c = P[(i + 1) % P.length], ia = inside(a), ic = inside(c);
+      if (ia) out.push(a);
+      if (ia !== ic) { const t = (yL - a[1]) / (c[1] - a[1]); out.push([a[0] + (c[0] - a[0]) * t, yL]); }
     }
+    return out.length > 2 ? out : null;
+  }
+  // a U-tube of centre radius r (legs at y = -r and +r, U-bend about (xb, 0)) as a band of half width w, from x = xs
+  function uband(xs, xb, r, w) {
+    const ro = r + w, ri = Math.max(0.01, r - w);
+    return [[xs, -ro], [xb, -ro], ...arc(xb, 0, ro, ro, -PI / 2, PI / 2), [xs, ro], [xs, ri], [xb, ri], ...arc(xb, 0, ri, ri, PI / 2, -PI / 2), [xb, -ri], [xs, -ri]];
+  }
+  function utube(p, variant) {
+    const D = p.D, R = D / 2, h = D / 4, L = p.L, C = p.C;
+    const f = Math.max(60, 0.12 * D), Rf = R + Math.max(50, 0.11 * D), x0 = C + f, x1 = x0 + L;
+    const t = clamp(D * 0.014, 6, 30), Ri = R - t;                          // wall, inside radius
+    const ts0 = C + f * 0.4, ts1 = C + f * 0.6;                              // tubesheet faces
+    const tubes = p.side === "Steam in the tubes", plain = p.fluids === "Plain", stall = !plain && p.cond === "Stalled";
+    const yL = Ri - 2 * Ri * clamp((+p.lvl || 50) / 100, 0.02, 0.98);      // condensate level (y down)
+    const col = k => plain ? FLUID.plain : FLUID[k];
+    const shellFluid = tubes ? "product" : "steam", tubeFluid = tubes ? "steam" : "product";
+    const M = [], F = [], M2 = [], T = [], TF = [], OUT = [], LINES = [], THIN = [];   // metal, fluid, metal over fluid, tubes, tube bores
+    const fl = (k, P) => { if (P) F.push([col(k), P]); };
+    const fill = (k, P, steamSide) => {                                     // a fluid space; split at the level when stalled
+      if (!(stall && steamSide)) { fl(k, P); return; }
+      fl("steam", clipY(P, yL, true)); fl("cond", clipY(P, yL, false));
+    };
+    // ---- bodies (solid metal; the insides are drawn over them)
+    const head = [...arc(0, 0, h, R, PI / 2, 1.5 * PI), [C, -R], [C, R]];
+    const shell = [[x0, -R], [x1, -R], ...arc(x1, 0, h, R, -PI / 2, PI / 2), [x0, R]];
+    M.push(head, shell, rect(C, -Rf, f, 2 * Rf));
+    OUT.push(head, shell, rect(C, -Rf, f, 2 * Rf));
+    LINES.push([[ts0, -Rf], [ts0, -Ri]], [[ts0, Ri], [ts0, Rf]], [[ts1, -Rf], [ts1, -Ri]], [[ts1, Ri], [ts1, Rf]]);   // flange joints (not across the bore)
+    // ---- studs and nuts through the flange stack, top and bottom
+    const sd = clamp((Rf - R) * 0.32, 10, 48), nutL = sd * 0.9, nutH = sd * 1.7;
+    for (const sg of [-1, 1]) {
+      const y = sg * (R + (Rf - R) * 0.52);
+      const stud = rect(C - nutL - sd * 0.6, y - sd / 2, f + 2 * nutL + sd * 1.2, sd);
+      M2.push(stud); OUT.push(stud);
+      for (const x of [C - nutL, x0]) { const n = rect(x, y - nutH / 2, nutL, nutH); M2.push(n); OUT.push(n); }
+    }
+    // ---- nozzles: stub, Class 150 flange, bore open to the inside in the colour of what flows through it
+    const nozzles = [];
+    function nz(x, y, u, nps, k, len) {
+      const o = od(nps), Fl = F150[nps] || [o * 2, 15], n = [-u[1], u[0]], id = o * 0.86;
+      len = len || Math.max(100, 2.5 * o);
+      const P = (a, w) => [x + u[0] * a + n[0] * w, y + u[1] * a + n[1] * w];
+      const stub = [P(-2, -o / 2), P(len, -o / 2), P(len, o / 2), P(-2, o / 2)], flg = [P(len, -Fl[0] / 2), P(len + Fl[1], -Fl[0] / 2), P(len + Fl[1], Fl[0] / 2), P(len, Fl[0] / 2)];
+      M.push(stub, flg); OUT.push(stub, flg);
+      nozzles.push([k, [P(-t - 1, -id / 2), P(len + Fl[1], -id / 2), P(len + Fl[1], id / 2), P(-t - 1, id / 2)]]);
+      const e = P(len + Fl[1], 0);
+      return [r2(e[0]), r2(e[1]), Math.round(Math.atan2(u[1], u[0]) * 180 / PI)];
+    }
+    let ports, under, steamX = null;
+    if (!tubes) {
+      steamX = x0 + Math.max(1.5 * od(p.ns), 0.12 * L);
+      ports = [nz(steamX, -R, [0, -1], p.ns, "steam"), nz(x1 - Math.max(1.5 * od(p.nc), 0.08 * L), R, [0, 1], p.nc, "cond"),
+        nz(C / 2, -R, [0, -1], p.nt, "product"), nz(C / 2, R, [0, 1], p.nt, "product")];
+      under = p.nc;
+    } else {
+      ports = [nz(C / 2, -R, [0, -1], p.ns, "steam"), nz(C / 2, R, [0, 1], p.nc, "cond"),
+        nz(x1 - Math.max(1.5 * od(p.nt), 0.08 * L), R, [0, 1], p.nt, "product"), nz(x0 + Math.max(1.5 * od(p.nt), 0.12 * L), -R, [0, -1], p.nt, "product")];
+      under = p.nt;
+    }
+    // ---- saddles: wear plate, web, base plate, two ribs
     if (variant === "on saddles") {
-      const S = Math.max(p.S, (F150[under] || [0, 15])[1] + Math.max(100, 2.5 * od(under)) + 40), w = Math.max(150, 0.18 * D), sp = 0.06 * D;
+      const S = Math.max(p.S, (F150[under] || [0, 15])[1] + Math.max(100, 2.5 * od(under)) + 40), w = Math.max(150, 0.18 * D), sp = 0.06 * D, bp = 15;
       for (const x of [x0 + 0.2 * L, x0 + 0.72 * L]) {
-        b.shapes.push([[x - w / 2, R - 1], [x + w / 2, R - 1], [x + w / 2 + sp, R + S - 15], [x - w / 2 - sp, R + S - 15]]);
-        b.shapes.push(rect(x - w / 2 - sp - 20, R + S - 15, w + 2 * sp + 40, 15));
+        const wear = rect(x - w / 2 - 0.04 * D, R - 1, w + 0.08 * D, Math.max(8, t * 0.8));
+        const web = [[x - w / 2, R - 1], [x + w / 2, R - 1], [x + w / 2 + sp, R + S - bp], [x - w / 2 - sp, R + S - bp]];
+        const base = rect(x - w / 2 - sp - 20, R + S - bp, w + 2 * sp + 40, bp);
+        M.push(web, base, wear); OUT.push(web, base, wear);
+        for (const k of [-0.28, 0.28]) LINES.push([[x + k * w, R + t], [x + k * (w + 2 * sp), R + S - bp]]);
       }
     }
-    return finish(b, { "Shell OD": D, "Shell length": L, "Channel length": C, "Overall length": r2(x1 + 2 * h),
-      "Steam side": tubes ? "Tubes" : "Shell", "Process side": tubes ? "Shell" : "Tubes" },
-      ports, [{ k: "L", p: [x1 + h, 0], u: [1, 0], f: 1 }, { k: "D", p: [x0 + L / 2, -R], u: [0, -1], f: 2 }]);
+    // ---- insides: channel (tube side) and shell (shell side), each split at the level when stalled on the steam side
+    const chan = [...arc(0, 0, h - t, Ri, PI / 2, 1.5 * PI), [ts0, -Ri], [ts0, Ri]];
+    const shin = [[ts1, -Ri], [x1, -Ri], ...arc(x1, 0, h - t, Ri, -PI / 2, PI / 2), [ts1, Ri]];
+    if (tubes && stall) {                                   // inlet half above the partition: steam; outlet half: to the level
+      fl("steam", clipY(chan, 0, true));
+      const low = clipY(chan, 0, false); if (low) { fl("steam", clipY(low, Math.max(yL, 0), true)); fl("cond", clipY(low, Math.max(yL, 0), false)); }
+    } else fill(tubeFluid, chan, tubes);
+    fill(shellFluid, shin, !tubes);
+    LINES.push([...arc(0, 0, h - t, Ri, PI / 2, 1.5 * PI)], [[0, -Ri], [ts0, -Ri]], [[0, Ri], [ts0, Ri]],
+      [[ts1, -Ri], [x1, -Ri], ...arc(x1, 0, h - t, Ri, -PI / 2, PI / 2), [ts1, Ri]]);
+    for (const [k, P] of nozzles) fl(k, P);
+    // ---- pass partition, tubesheet across the bore, baffles, impingement plate
+    const pp = Math.max(6, t * 0.8);
+    const part = rect(-h * 0.55, -pp / 2, ts0 + h * 0.55, pp), sheet = rect(ts0, -Ri, ts1 - ts0, 2 * Ri);
+    M2.push(part, sheet); OUT.push(part, sheet);
+    const to = clamp(D * 0.036, 12, 36), tw = Math.max(2, to * 0.2);           // walls a little heavy so they read
+    const ro = Ri * 0.8, ri = Math.max(to * 1.3, Ri * 0.12), nT = clamp(Math.floor((ro - ri) / (to * 1.9)) + 1, 3, 8);
+    const xb = x1 - 0.03 * L - ro;
+    const bt = clamp(D * 0.012, 6, 14), nb = Math.max(1, Math.floor((xb - x0) / Math.max(D, 300)));
+    for (let i = 1; i <= nb; i++) {
+      const x = x0 + (xb - x0) * i / (nb + 1), up = i % 2, P = up ? rect(x - bt / 2, -Ri, bt, Ri * 1.5) : rect(x - bt / 2, -Ri * 0.5, bt, Ri * 1.5);
+      M2.push(P); OUT.push(P);
+    }
+    if (!tubes && steamX !== null) {
+      const gap = Ri - ro - to / 2, y = -(ro + to / 2) - gap * 0.55, w = Math.min(od(p.ns) * 1.5, gap * 6);
+      const ip = rect(steamX - w / 2, y - bt / 2, w, bt); M2.push(ip); OUT.push(ip);
+    }
+    // ---- U-tube bundle: tube walls, then the bores (tube side fluid; lower legs flood first when stalled in the tubes)
+    for (let k = 0; k < nT; k++) {
+      const r = ri + (ro - ri) * k / (nT - 1);
+      T.push(uband(ts0, xb, r, to / 2));
+      const bore = uband(ts0, xb, r, to / 2 - tw);
+      if (tubes && stall) { const up = clipY(bore, yL, true), dn = clipY(bore, yL, false); if (up) TF.push([col("steam"), up]); if (dn) TF.push([col("cond"), dn]); }
+      else TF.push([col(tubeFluid), bore]);
+    }
+    if (stall) {                                            // the condensate surface
+      if (!tubes) THIN.push([[ts1, yL], [x1 + Math.sqrt(Math.max(0, 1 - (yL / Ri) ** 2)) * (h - t), yL]]);
+      else if (yL > 0) THIN.push([[-Math.sqrt(Math.max(0, 1 - (yL / Ri) ** 2)) * (h - t), yL], [ts0, yL]]);
+    }
+    // ---- assemble: metal, fluids, metal over fluids, tubes, tube bores; outlines on top
+    const all = [...M, ...F.map(q => q[1]), ...M2, ...T].flat();
+    const xs = all.map(q => q[0]), ys = all.map(q => q[1]);
+    const X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys);
+    const lw = Math.max(0.8, Math.max(X1 - X0, Y1 - Y0) * 0.0012), dps = list => list.map(P => dp(P)).join("");
+    const layers = [["metal", dps(M.map(cw))], ...F.map(([c, P]) => [c, dp(P)]), ["metal", dps(M2.map(cw))], ["metal", dps(T)], ...TF.map(([c, P]) => [c, dp(P)])];
+    const strokes = [[r2(lw), dps(OUT) + LINES.map(P => dp(P, false)).join("")], [r2(lw * 0.3), dps(T)]];
+    if (THIN.length) strokes.push([r2(lw * 0.6), THIN.map(P => dp(P, false)).join(""), `${r2(lw * 4)} ${r2(lw * 2.5)}`]);
+    return { box: [r2(X0 - lw / 2), r2(Y0 - lw / 2), r2(X1 - X0 + lw), r2(Y1 - Y0 + lw)], fill: dps([...M, ...M2].map(cw)), layers, strokes, arrow: null, ports,
+      dims: { "Shell OD": D, "Shell length": L, "Channel length": C, "Overall length": r2(x1 + 2 * h),
+        "Steam side": tubes ? "Tubes" : "Shell", "Process side": tubes ? "Shell" : "Tubes", "Condition": stall ? `Stalled, condensate ${Math.round(+p.lvl || 50)}% up` : "Normal" },
+      grips: [{ k: "L", p: [x1 + h, 0], u: [1, 0], f: 1 }, { k: "D", p: [x0 + L / 2, -R], u: [0, -1], f: 2 }] };
   }
 
   // ------------------------------------------------------------ open tank with a helical steam coil (coil dashed)
@@ -206,12 +305,15 @@
   window.EQUIP = {
     UTUBE: { name: "U-tube exchanger", type: "Shell and tube, U-tube bundle, horizontal", build: utube,
       variants: ["on saddles", "no saddles"], variantLabel: "Supports",
-      defaults: { D: 18 * IN, L: 96 * IN, C: 18 * IN, S: 16 * IN, ns: '4"', nc: '1-1/2"', nt: '3"', side: "Steam in the shell" },
+      defaults: { D: 18 * IN, L: 96 * IN, C: 18 * IN, S: 16 * IN, ns: '4"', nc: '1-1/2"', nt: '3"', side: "Steam in the shell", fluids: "Coloured", cond: "Normal", lvl: 50 },
       fields: [{ k: "side", label: "Steam side", t: "nps", opts: ["Steam in the shell", "Steam in the tubes"] },
+        { k: "fluids", label: "Fluids", t: "nps", opts: ["Coloured", "Plain"] },
+        { k: "cond", label: "Condition", t: "nps", opts: ["Normal", "Stalled"], show: p => p.fluids !== "Plain" },
+        { k: "lvl", label: "Condensate level, %", t: "num", min: 5, max: 95, show: p => p.fluids !== "Plain" && p.cond === "Stalled" },
         { k: "D", label: "Shell OD", t: "len", min: 150, max: 3000 }, { k: "L", label: "Shell length", t: "len", min: 300, max: 15000 },
         { k: "C", label: "Channel length", t: "len", min: 100, max: 3000 }, { k: "S", label: "Saddle height", t: "len", min: 100, max: 3000 },
         { k: "ns", label: "Steam inlet", t: "nps", opts: nps }, { k: "nc", label: "Condensate outlet", t: "nps", opts: nps }, { k: "nt", label: "Process nozzles", t: "nps", opts: nps }],
-      note: "Drawn from the sizes you enter. Steam side: in the shell (steam in at the top near the tubesheet, condensate out at the bottom of the far end; process through the tubes, both nozzles on the channel), or in the tubes (steam in at the top of the channel, condensate out at the bottom of the channel; process through the shell, in at the bottom of the far end, out at the top near the tubesheet). The U-tube bundle and baffles are dashed. Connections: steam in, condensate out, process in, process out. Drag the end or top handle to stretch it." },
+      note: "Drawn from the sizes you enter. Steam side: in the shell (steam in at the top near the tubesheet, condensate out at the bottom of the far end; process through the tubes, both nozzles on the channel), or in the tubes (steam in at the top of the channel, condensate out at the bottom of the channel; process through the shell, in at the bottom of the far end, out at the top near the tubesheet). Drawn as a cutaway: shell and heads in section, the U-tube bundle through segmental baffles, tubesheet clamped between the channel and shell flanges, an impingement plate under a shell steam inlet. Fluids coloured: steam red, product green, condensate blue (or Plain). Stalled: condensate backs up on the steam side to the level you set -- in the shell it floods round the lower tubes; in the tubes it fills the outlet half of the channel and the lower tube legs. Connections: steam in, condensate out, process in, process out. Drag the end or top handle to stretch it." },
     TANKCOIL: { name: "Open tank, helical coil", type: "Open top tank with a steam coil (coil shown dashed)", build: tankcoil,
       variants: ["on floor", "on legs"], variantLabel: "Supports",
       defaults: { D: 48 * IN, H: 60 * IN, Dc: 36 * IN, Hc: 24 * IN, N: 6, gap: 6 * IN, Lg: 12 * IN, nps: '1-1/2"' },

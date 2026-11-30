@@ -404,13 +404,25 @@ function pipePath(pts, nps, joint) {
 
 // ---------------------------------------------------------------- drawing each item
 let gradN = 0;
+// a cutaway fluid colour, shaded top to bottom like the metal when shading is on (one gradient per drawing pass)
+function layerFill(c) {
+  if (!doc.style.shade || !/^#[0-9a-f]{6}$/i.test(c)) return c;
+  const [h, s, l] = hexToHsl(c), id = "lf" + (++gradN);
+  layerFill.defs += `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hsl(h, s, Math.min(0.92, l + 0.1))}"/><stop offset="1" stop-color="${hsl(h, s, l - 0.08)}"/></linearGradient>`;
+  return `url(#${id})`;
+}
+layerFill.defs = "";
 function symInner(s, color, arrow, rot, flip) {
   const p = pal(color), gid = "g" + (++gradN);
+  layerFill.defs = "";
   let o = `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1" gradientTransform="rotate(${-rot * (flip ? -1 : 1)} .5 .5)">` +
-    `<stop offset="0" stop-color="${p.top}"/><stop offset="1" stop-color="${p.bot}"/></linearGradient></defs><path d="${s.fill}" fill="${s.flat ? p.mid : `url(#${gid})`}"/>`;
+    `<stop offset="0" stop-color="${p.top}"/><stop offset="1" stop-color="${p.bot}"/></linearGradient></defs>` +
+    // layers (equipment cutaways): [colour, path] drawn in order; "metal" is the product colour, anything else as given
+    (s.layers ? s.layers.map(([c, d]) => `<path d="${d}" fill="${c === "metal" ? (s.flat ? p.mid : `url(#${gid})`) : layerFill(c)}"/>`).join("")
+      : `<path d="${s.fill}" fill="${s.flat ? p.mid : `url(#${gid})`}"/>`);
   for (const [lw, d, dash] of s.strokes) o += `<path d="${d}" fill="none" stroke="${p.line}" stroke-width="${lw}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
   if (s.arrow && arrow) o += `<polygon points="${s.arrow[0]}" fill="${p.arrow}" stroke="${p.line}" stroke-width="${s.arrow[1]}" stroke-linejoin="round"/>`;
-  return o;
+  return (layerFill.defs ? `<defs>${layerFill.defs}</defs>` : "") + o;
 }
 function itemSvg(it) {
   const id = `data-id="${it.id}"`;

@@ -536,3 +536,16 @@ previews. apptest.py also needs `playwright` and Chrome.
 - Shapes fixes (2026-11-20): a click that wobbles under 8 screen px is a click (usual size); a shape with no fill is
   clickable inside (`data-inner`) but anything underneath wins unless the shape is already selected; Shapes opens a
   hidden side panel.
+- Flanges to ASME B16.5 (2026-11-30, Mason: "make sure those are the actual sizes"): `tools/flanges.py` holds the
+  B16.5 table for Class 150 / 300 / 600 (OD, tf, raised face, bolt circle, bolts; 125 -> 150 and 250 -> 300) and
+  fits every product whose connection names one of those classes (plus FT450 "flanged" = Class 300; skips PTF4,
+  PC90, wafer valves). It measures the traced flange from the silhouette going in from each end port (start of the
+  flange-sized run, back = first place the height leaves the flange top by 5% / 3 mm), then warps x piecewise:
+  face stays, raised face -> B16.5 height if one is drawn, back -> B16.5 thickness incl. face, the difference taken
+  from the plain neck (or the body between the flanges). Face to face never changes. The OD is squared to B16.5
+  where it was > 2.5 mm out or the traced flange top slopes. It also adds "Flange OD", "Flange thickness incl.
+  raised face" and "Bolting" to the product's dimensions.
+  Run on built packs (no PDFs needed): `python3 tools/flanges.py` (all) or with pack paths; a second run changes
+  nothing (checked). It is also called from `make_packs.parts()`, so a re-trace gets the same flanges.
+  First run changed 176 drawings across 18 products; before it, ODs were already right except FTC80 (+4 / +5 mm),
+  thicknesses were up to 8 mm out (TD120M, LCV-FL, TDC46M, TD62M-FL, FIG34/36, S5/S6, S4A-FL 150).

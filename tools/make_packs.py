@@ -21,11 +21,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 CATALOG = os.path.join(HERE, "catalog.json")
+FLANGE_LOG = []                                         # what flanges.fit changed, printed at the end of a build
 
 
 def parts(s, arrow_spec=None, dec=2):
     """Turn a traced symbol object (fill, strokes, ports, d, box) into pack data.
     dec: decimals written for coordinates (1 is plenty for very large drawings like the manifolds)."""
+    import flanges                                      # ASME B16.5 flanges (2026-11-30): see tools/flanges.py
+    fl = flanges.fit(s)
+    if fl:
+        FLANGE_LOG.append(f"{getattr(s, 'model', '?')} {s.size} {s.variant}: {fl}")
     fill = " ".join("M" + " L".join(f"{x:.{dec}f},{y:.{dec}f}" for x, y in poly) + "Z" for poly in s.fill)
     by = {}
     for lw, segs in s.strokes:
@@ -300,3 +305,6 @@ if __name__ == "__main__":
             for b in BUILDERS.values():
                 b()
     write_index()
+    if FLANGE_LOG:
+        print("Flanges made ASME B16.5:")
+        print("\n".join("  " + q for q in FLANGE_LOG))

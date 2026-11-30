@@ -534,18 +534,13 @@ function snapTargets(skip) {
   for (const it of doc.items) {
     if (skipped(it.id) || !valid(it)) continue;
     if (it.type === "sym") {
-      const T = symXform(it), sp = symOf(it).ports;
-      // straight-through products: the inlet and outlet point out along the product, so a pipe started there leaves in
-      // line with it at any angle the product is turned to (Mason, 2026-11-30: products turn 1-360 degrees)
-      const thru = sp.length >= 2 && (Math.abs(sp[0][1] - sp[1][1]) < 0.5 || Math.abs(sp[0][0] - sp[1][0]) < 0.5) && Math.hypot(sp[1][0] - sp[0][0], sp[1][1] - sp[0][1]) > 1;
-      sp.forEach((p, i) => {
-        const w = T(p);
-        if (p.length > 2) w.push(it.rot + (it.flip ? 180 - p[2] : p[2]));
-        else if (thru && i < 2) { const o = T(sp[1 - i]); w.push(Math.round(Math.atan2(w[1] - o[1], w[0] - o[0]) * 18000 / Math.PI) / 100); }
-        t.push(w);
-      });
+      const T = symXform(it);
+      symPortAngles(it).forEach(([p, a]) => { const w = T(p); if (a !== null) w.push(r2(worldAngle(it.rot, it.flip, a))); t.push(w); });
     }
-    if (it.type === "pipe") t.push(it.pts[0], it.pts[it.pts.length - 1]);
+    if (it.type === "pipe") {                                // pipe ends point out along their run
+      const P = it.pts, n = P.length, ang = (a, b) => r2(Math.atan2(a[1] - b[1], a[0] - b[0]) * 180 / Math.PI);
+      t.push(n > 1 ? [...P[0], ang(P[0], P[1])] : P[0], n > 1 ? [...P[n - 1], ang(P[n - 1], P[n - 2])] : P[n - 1]);
+    }
   }
   return t;
 }
@@ -668,14 +663,38 @@ function dimSnap(p) {
   for (const q of t) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; best = q; } }
   return best ? [best[0], best[1]] : snapPoint(p, null, null, true).slice(0, 2);
 }
-function snapSym(it, skip) {                              // pull a product onto a nearby pipe end or port, else onto the grid
-  const tol = 11 / ui.view.s, ps = portsOf(it), targets = snapTargets(skip || it.id);
+// A product's connections with the direction each points out of the product, in the symbol's own frame (degrees,
+// or null): the pack's own direction (a strainer's blowdown leg), or for a straight-through product the inlet and
+// outlet pointing out along it (Mason, 2026-11-30: products turn to any angle).
+function symPortAngles(it) {
+  const sp = symOf(it).ports;
+  const thru = sp.length >= 2 && (Math.abs(sp[0][1] - sp[1][1]) < 0.5 || Math.abs(sp[0][0] - sp[1][0]) < 0.5) && Math.hypot(sp[1][0] - sp[0][0], sp[1][1] - sp[0][1]) > 1;
+  return sp.map((p, i) => [p, p.length > 2 ? p[2] : thru && i < 2 ? Math.atan2(p[1] - sp[1 - i][1], p[0] - sp[1 - i][0]) * 180 / Math.PI : null]);
+}
+const worldAngle = (rot, flip, a) => rot + (flip ? 180 - a : a);
+// Pull a product onto a nearby pipe end or connection, else onto the grid. When both the product's connection and
+// the one it lands on have a direction, the product also turns so the two face each other: a valve onto a strainer
+// blowdown follows the blowdown's angle, a trap onto the end of a vertical pipe stands in line with it. Of the two
+// ways to face it (turned, or mirrored and turned), the one nearer the product's present angle wins, so it stays
+// upright where it can. orient false: slide only.
+function snapSym(it, skip, orient = true) {
+  const tol = 11 / ui.view.s, ps = portsOf(it), targets = snapTargets(skip || it.id), pa = symPortAngles(it);
   let best = null, bd = tol;
-  for (const p of ps) for (const t of targets) { const d = Math.hypot(t[0] - p[0], t[1] - p[1]); if (d < bd) { bd = d; best = [t[0] - p[0], t[1] - p[1]]; } }
-  const hit = !!best;
-  if (!best) best = [gridSnap(ps[0][0]) - ps[0][0], gridSnap(ps[0][1]) - ps[0][1]];
-  it.x += best[0]; it.y += best[1];
-  return hit;
+  ps.forEach((p, i) => { for (const t of targets) { const d = Math.hypot(t[0] - p[0], t[1] - p[1]); if (d < bd) { bd = d; best = { i, t }; } } });
+  if (!best) { it.x += gridSnap(ps[0][0]) - ps[0][0]; it.y += gridSnap(ps[0][1]) - ps[0][1]; return false; }
+  const a = pa[best.i][1], ta = best.t[2];
+  if (orient && a !== null && ta !== undefined && !EQ[it.product]) {
+    const want = ta + 180, rot0 = it.rot;
+    let pick = null;
+    for (const f of [it.flip, !it.flip]) {
+      const r = ((want - (f ? 180 - a : a)) % 360 + 360) % 360, dr = Math.abs(((r - rot0) % 360 + 540) % 360 - 180);
+      if (!pick || dr < pick.dr - 0.01) pick = { f, r, dr };
+    }
+    it.flip = pick.f; it.rot = r2(pick.r) % 360;
+  }
+  const q = portsOf(it)[best.i];
+  it.x += best.t[0] - q[0]; it.y += best.t[1] - q[1];
+  return true;
 }
 
 // ---------------------------------------------------------------- sticky connections
@@ -1583,10 +1602,11 @@ cv.addEventListener("pointermove", e => {
     else {
       it.x = o.x + dx; it.y = o.y + dy;
       if (it.type === "sym") {
+        it.rot = o.rot; it.flip = o.flip;                     // the angle it had, unless a connection turns it (snapSym)
         let hit = snapSym(it, d.skip);
-        if (lock && ((lock === "x" && Math.abs(it.y - o.y) > 0.01) || (lock === "y" && Math.abs(it.x - o.x) > 0.01))) {
+        if (lock && ((lock === "x" && Math.abs(it.y - o.y) > 0.01) || (lock === "y" && Math.abs(it.x - o.x) > 0.01) || it.rot !== o.rot || it.flip !== o.flip)) {
           // Shift: stay on the line; snap along it only (connection in line, else the grid)
-          it.x = o.x + dx; it.y = o.y + dy; hit = false;
+          it.x = o.x + dx; it.y = o.y + dy; it.rot = o.rot; it.flip = o.flip; hit = false;
           const p0 = portsOf(it)[0];
           if (lock === "x") it.x += gridSnap(p0[0]) - p0[0]; else it.y += gridSnap(p0[1]) - p0[1];
         }

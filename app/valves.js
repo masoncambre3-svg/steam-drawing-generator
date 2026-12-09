@@ -116,6 +116,12 @@
     return [...arc(cx, cy, rx, ry, t0, t1, 64), [cx - h, yTop], [cx + h, yTop]];
   }
 
+  // body neck from each end into the globe body: h0 half-height at the end, h1 where it meets the body (the body hides the middle).
+  // Drawn before the body so the body covers it; without it the body sits clear of its ends (Mason, 2026-12-09: "floating").
+  function endNeck(b, x0, x1, h0, h1, cx) {
+    add(b, [[x0, -h0], [cx, -h1], [x1, -h0], [x1, h0], [cx, h1], [x0, h0]]);
+  }
+
   // ------------------------------------------------------------ handwheel valves (gate, globe)
   // Body by end type, then bonnet, packing, gland, yoke, yoke sleeve, handwheel and rising stem (OS&Y).
   function handValve(kind, size, variant, o) {
@@ -224,15 +230,16 @@
     if (c === 800) {
       const E = 1.45 * od + 12, e = 0.19 * L;
       rx = 0.3 * L; ry = Math.max(0.62 * E, 0.42 * rx); nw = Math.min(0.9 * rx, 0.7 * E); ybt = -(ry + 0.1 * E + 4);
+      endNeck(b, e * 0.9, L - e * 0.9, 0.3 * E, Math.min(0.8 * ry, 0.38 * E), cx);       // bosses run into the body
       add(b, bulb(cx, 0.03 * ry, rx, ry, nw, ybt));
       boss(b, 0, -1, E, e); boss(b, L, 1, E, e);
       dims = { "Face to face": L, "End across flats (typical)": r2(E) };
       dl = { "Face to face": [[0, ry], [L, ry]], "End across flats (typical)": [[0, -E / 2], [0, E / 2]] };
     } else {
-      const f = FL[c][size], [D, tf] = f, a = 1.6 + tf, dh = Math.min(0.82 * D, 1.12 * od + 10), hl = Math.max(3, 0.06 * (L - 2 * a));
+      const f = FL[c][size], [D, tf] = f, a = 1.6 + tf, dh = Math.min(0.82 * D, 1.12 * od + 10);
       rx = Math.min(0.36 * L, 0.62 * D); ry = 0.46 * D; nw = Math.min(0.9 * rx, 0.75 * od + 40); ybt = -(ry + 0.05 * D + 4);
+      endNeck(b, a, L - a, dh / 2, Math.min(0.8 * ry, 0.62 * dh), cx);                  // flange necks flare into the body
       add(b, bulb(cx, 0.03 * D, rx, ry, nw, ybt));
-      for (const [x0, dir] of [[a, 1], [L - a, -1]]) add(b, rect(Math.min(x0, x0 + dir * hl), -dh / 2, Math.max(x0, x0 + dir * hl), dh / 2));
       flange(b, 0, -1, f); flange(b, L, 1, f);
       dims = { "Face to face": L, "Flange OD": D }; dl = { "Face to face": [[0, D / 2], [L, D / 2]], "Flange OD": [[0, -D / 2], [0, D / 2]] };
     }

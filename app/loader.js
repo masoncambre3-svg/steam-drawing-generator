@@ -18,6 +18,7 @@ window.SDG = {
       for (const p of SDG.list) { try { await load("products/" + p); } catch (e) { SDG.failed.push(p); } }
       try { await load("app/logo.js"); } catch (e) {}
       try { await load("app/equipment.js"); } catch (e) {}
+      try { await load("app/valves.js"); } catch (e) {}
       try { await load("app/shapes.js"); } catch (e) {}
       return load("app/app.js");
     })

@@ -34,6 +34,26 @@ LIB.products.push(
   { id: "REDE", name: "Eccentric reducer", type: "Butt weld, flat on bottom as placed", ti: "ASME B16.9", family: "Fittings", sizes: FSIZES.slice(1), variantsFor: s => smaller(s, 4).reverse(), variantLabel: "Small end", fit: true },
   { id: "ELBOW90T", name: "90° elbow, threaded", type: "Threaded, Class 3000 forged", ti: "ASME B16.11", family: "Fittings", sizes: TSIZES, variantsFor: () => ["-"], fit: true },
   { id: "TEET", name: "Tee, threaded", type: "Threaded, Class 3000 forged", ti: "ASME B16.11", family: "Fittings", sizes: TSIZES, variantsFor: () => ["-"], fit: true });
+// Gate, globe and control valves drawn from standard dimension tables (app/valves.js). Options (open or closed, fail
+// position, positioner, handwheel) are kept on the item as it.o and are part of the symbol key.
+const VLV = window.VALVES || {};
+if (Object.keys(VLV).length) {
+  if (!LIB.families.includes("Valves")) LIB.families.splice(LIB.families.indexOf("Fittings"), 0, "Valves");
+  const sx = LIB.products.filter(q => q.family === "Valves").map(q => q.id);
+  for (const [id, v] of Object.entries(VLV)) LIB.products.push({ id, name: v.name, type: v.type, ti: "ASME B16.10 / ISA-75.08", family: "Valves",
+    sizes: v.sizes, variantsFor: v.variantsFor, variantLabel: "Ends", vlv: true });
+  LIB.groups["Valves"] = [["General", Object.keys(VLV)], ...(sx.length ? [["Spirax Sarco", sx]] : [])];
+}
+const vlvOpts = (id, o) => Object.assign({}, VLV[id].defaults, o || {});
+const VLVC = {}; let vlvN = 0;
+function vlvSym(id, size, variant, o) {
+  const p = LIB.products.find(q => q.id === id);
+  if (!p || !p.sizes.includes(size) || !variantsOf(p, size).includes(variant)) return null;
+  const oo = vlvOpts(id, o), k = `${id}|${size}|${variant}|${JSON.stringify(oo)}`;
+  if (VLVC[k]) return VLVC[k];
+  if (++vlvN > 400) { for (const q in VLVC) delete VLVC[q]; vlvN = 1; }
+  try { return (VLVC[k] = VLV[id].build(size, variant, oo)); } catch (e) { console.error(e); return null; }
+}
 // Equipment drawn from typed dimensions (app/equipment.js): exchangers, tanks with coils, air heater coils, kettles
 const EQ = window.EQUIP || {};
 if (Object.keys(EQ).length) {
@@ -92,6 +112,7 @@ function fitGeom(product, size, variant) {
 }
 function lookup(key) {
   if (LIB.symbols[key]) return LIB.symbols[key];
+  { const [pr, sz, va] = key.split("|"); if (VLV[pr]) return vlvSym(pr, sz, va, null); }
   if (FITS[key]) return FITS[key];
   const [product, size, variant] = key.split("|"), p = LIB.products.find(q => q.id === product);
   if (!p || !p.fit || !PIPE[size] || !p.sizes.includes(size) || !variantsOf(p, size).includes(variant)) return null;
@@ -107,7 +128,7 @@ const MATERIALS = [["cs", "Carbon steel", "#4b535e"], ["ss", "Stainless steel", 
 const matName = k => (MATERIALS.find(m => m[0] === k) || [0, ""])[1];
 const VARIANT_LABEL = { NPT: "NPT", screwed: "Screwed", flanged: "Flanged" };
 const GRID = 5;
-const BUILD = "17";
+const BUILD = "18";
 const LOGO = window.SDG_LOGO || null;                       // vector Spirax Sarco logo, app/logo.js
 const STYLE0 = { shade: true, blackLines: false, units: "ftin", prec: 1, bg: "#ffffff" };
 function bgCol() { return /^#[0-9a-f]{6}$/i.test(doc.style.bg || "") ? doc.style.bg : "#ffffff"; }
@@ -339,7 +360,8 @@ function pal(color) {
 }
 
 // ---------------------------------------------------------------- geometry
-const symOf = it => EQ[it.product] ? eqSym(it.product, it.prm || {}, it.variant) : lookup(`${it.product}|${it.size}|${it.variant}`);
+const symOf = it => EQ[it.product] ? eqSym(it.product, it.prm || {}, it.variant) : VLV[it.product] ? vlvSym(it.product, it.size, it.variant, it.o)
+  : lookup(`${it.product}|${it.size}|${it.variant}`);
 function symXform(it) {
   const s = symOf(it), cx = s.box[0] + s.box[2] / 2, cy = s.box[1] + s.box[3] / 2;
   const a = it.rot * Math.PI / 180, co = Math.cos(a), si = Math.sin(a), f = it.flip ? -1 : 1;
@@ -415,6 +437,17 @@ layerFill.defs = "";
 function symInner(s, color, arrow, rot, flip) {
   const p = pal(color), gid = "g" + (++gradN);
   layerFill.defs = "";
+  if (s.seq) {                                     // parts in order, each filled and outlined, so a part in front hides the one behind
+    // one gradient over the whole product, lit from the top of the sheet however the product is turned
+    const [bx, by, bw, bh] = s.box, cx = bx + bw / 2, cy = by + bh / 2, a = rot * Math.PI / 180, vx = Math.sin(a) * (flip ? -1 : 1), vy = Math.cos(a);
+    const R = (Math.abs(vx) * bw + Math.abs(vy) * bh) / 2, dk = pal("#3a4049"), f2 = v => v.toFixed(2);
+    let o = `<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${f2(cx - vx * R)}" y1="${f2(cy - vy * R)}" x2="${f2(cx + vx * R)}" y2="${f2(cy + vy * R)}">` +
+      `<stop offset="0" stop-color="${p.top}"/><stop offset="1" stop-color="${p.bot}"/></linearGradient></defs>`;
+    for (const [d, c] of s.seq) o += `<path d="${d}" fill="${c === "d" ? dk.mid : `url(#${gid})`}" stroke="${c === "d" ? dk.line : p.line}" stroke-width="${s.lw}" stroke-linejoin="round"/>`;
+    for (const [lw, d, dash] of s.strokes) o += `<path d="${d}" fill="none" stroke="${p.line}" stroke-width="${lw}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
+    if (s.arrow && arrow) o += `<polygon points="${s.arrow[0]}" fill="${p.arrow}" stroke="${p.line}" stroke-width="${s.arrow[1]}" stroke-linejoin="round"/>`;
+    return o;
+  }
   let o = `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1" gradientTransform="rotate(${-rot * (flip ? -1 : 1)} .5 .5)">` +
     `<stop offset="0" stop-color="${p.top}"/><stop offset="1" stop-color="${p.bot}"/></linearGradient></defs>` +
     // layers (equipment cutaways): [colour, path] drawn in order; "metal" is the product colour, anything else as given
@@ -1127,13 +1160,26 @@ function panel() {
       };
       inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); };
     }
-    const s = p.eq ? eqSym(p.id, editing ? sel.prm || {} : ui.pick.prms[p.id], tgt.variant) : lookup(`${tgt.product}|${tgt.size}|${tgt.variant}`);
+    // valve options (open or closed, fail position, positioner, handwheel)
+    $("vlvOpts").hidden = !p.vlv;
+    if (p.vlv) {
+      if (!editing) { ui.pick.vo = ui.pick.vo || {}; ui.pick.vo[p.id] = vlvOpts(p.id, ui.pick.vo[p.id]); }
+      const o = editing ? (sel.o = vlvOpts(p.id, sel.o)) : ui.pick.vo[p.id], box = $("vlvOpts"); box.innerHTML = "";
+      for (const fd of VLV[p.id].opts) {
+        const r = document.createElement("div"); r.className = "row"; r.innerHTML = "<label></label>"; r.querySelector("label").textContent = fd.label;
+        const ch = document.createElement("div"); ch.className = "chips"; box.appendChild(r); box.appendChild(ch);
+        chipRow(ch, fd.vals.map(v => v[0]), o[fd.k], v => { o[fd.k] = v; if (editing) { sel.o = Object.assign({}, o); commit(); } else panel(); }, v => fd.vals.find(q => q[0] === v)[1]);
+      }
+      $("prodmeta").innerHTML = `<b>${esc(p.name)}</b> · ${esc(VLV[p.id].desc(tgt.variant, o))} · ${esc(VLV[p.id].std(tgt.variant))}. Heights and handwheels are typical.`;
+    }
+    const s = p.eq ? eqSym(p.id, editing ? sel.prm || {} : ui.pick.prms[p.id], tgt.variant)
+      : p.vlv ? vlvSym(p.id, tgt.size, tgt.variant, editing ? sel.o : ui.pick.vo[p.id]) : lookup(`${tgt.product}|${tgt.size}|${tgt.variant}`);
     $("symArrow").checked = !!tgt.arrow; $("symArrowWrap").hidden = !(s && s.arrow);
     $("symArrow").onchange = e => set("arrow", e.target.checked);
     // TI dimensions in inches (to 1/16"); with "Show TI dimensions" on, each row says whether it is drawn on the product
     const inch = mm => typeof mm === "number" ? fmtLen(mm, "in", 0.0625) : esc(mm);
     const spots = s && ui.tiDims ? new Set(dimSpots(s).map(q => q.k)) : null;
-    $("dims").innerHTML = s ? `<tr><th>${p.fit || p.eq ? "Dimension" : "TI dim"}</th><th>in</th>${spots ? "<th>On drawing</th>" : ""}</tr>` +
+    $("dims").innerHTML = s ? `<tr><th>${p.fit || p.eq || p.vlv ? "Dimension" : "TI dim"}</th><th>in</th>${spots ? "<th>On drawing</th>" : ""}</tr>` +
       Object.keys(s.dims).map(k => `<tr${spots && !spots.has(k) ? ' class="nodim"' : ""}><td>${esc(k)}</td><td>${inch(s.dims[k])}</td>` +
         (spots ? `<td>${spots.has(k) ? "shown" : "not located"}</td>` : "") + `</tr>`).join("") : "";
     $("tiDims").checked = !!ui.tiDims;
@@ -1300,6 +1346,7 @@ function addProduct() {
   const k = ui.pick, it = { id: nextId++, type: "sym", product: k.product, size: k.size, variant: k.variant, color: k.color, mat: k.mat || "", arrow: k.arrow, rot: 0, flip: false, x: ui.view.cx, y: ui.view.cy,
     logo: !!k.logo, logoPos: k.logoPos, logoSize: k.logoSize };
   if (EQ[k.product]) it.prm = JSON.parse(JSON.stringify((k.prms && k.prms[k.product]) || eqDefaults(k.product)));
+  if (VLV[k.product]) it.o = vlvOpts(k.product, k.vo && k.vo[k.product]);
   doc.items.push(it); snapSym(it); selectIds([it.id]); ui.tool = "select"; commit();
 }
 // Water level or flash steam clicked onto a pipe: fit it inside the bore of that run (Mason, 2026-11-20).
@@ -2017,8 +2064,9 @@ function bomRows() {
       const k = `${it.product}|${it.variant}|${dims}`, r = eqs.get(k) || { kind: "eq", name: q.name, desc: dims, size: "", conn: it.variant === "-" ? "" : it.variant, mat: "", ti: "", qty: 0, ids: [], ord: [q.name] };
       r.qty++; r.ids.push(it.id); eqs.set(k, r); continue;
     }
-    const k = `${it.product}|${it.size}|${it.variant}|${it.mat || ""}`;
-    const r = prods.get(k) || { kind: "prod", name: q.name, desc: q.type, size: it.size === "-" ? "" : it.size, conn: it.variant === "-" ? "" : it.variant, mat: matName(it.mat), ti: q.ti || "",
+    const vd = q.vlv ? VLV[it.product].desc(it.variant, vlvOpts(it.product, it.o)) : null;
+    const k = `${it.product}|${it.size}|${it.variant}|${it.mat || ""}${vd ? "|" + vd : ""}`;
+    const r = prods.get(k) || { kind: "prod", name: q.name, desc: vd || q.type, size: it.size === "-" ? "" : it.size, conn: it.variant === "-" ? "" : it.variant, mat: matName(it.mat), ti: q.vlv ? VLV[it.product].std(it.variant) : q.ti || "",
       qty: 0, ids: [], ord: [fam.indexOf(q.family), q.name, q.sizes.indexOf(it.size), String(it.variant), matName(it.mat)] };
     r.qty++; r.ids.push(it.id); prods.set(k, r);
   }

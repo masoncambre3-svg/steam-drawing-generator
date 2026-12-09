@@ -16,6 +16,7 @@ app/
   loader.js                loads the product packs, then the editor
   app.js                   the editor: sheet, pipe, fittings, text, dimensions, export
   logo.js                  Spirax Sarco logo (vector) for the product logo option
+  valves.js                gate, globe and control valves drawn from standard dimension tables
 products/
   index.js                 list of packs in display order (generated)
   steam-traps/<ID>/<ID>.js one product per folder, plus preview.png
@@ -30,6 +31,22 @@ tools/                     the tracing kit used to make packs (not deployed)
 ```
 
 Pipe, elbows, tees and reducers are drawn by `app/app.js` from ASME dimensions, so they have no pack.
+
+## Gate, globe and control valves (app/valves.js)
+
+Not traced: every size and end connection is drawn from dimension tables, so there is nothing to add per size.
+They are under Valves, group "General" (the Spirax Sarco valves are in their own group).
+
+- Sizes: 1/2" to 2" NPT or socket weld, 2" to 12" flanged Class 150 or 300 RF. Control valves: 1/2" to 12" flanged,
+  1/2" to 2" NPT or socket weld.
+- Length along the pipe follows the standard: ASME B16.10 (flanged gate and globe), ANSI/ISA-75.08.01 (flanged control
+  valve), ANSI/ISA-75.08.03 short pattern (screwed and socket weld control valve). Flanges are ASME B16.5. Screwed and
+  socket weld gate and globe valves (Class 800 forged, API 602) have no standard length; typical catalogue values are used.
+- Heights, handwheels and actuators are typical catalogue values, and the panel says so.
+- Options: gate and globe shown open or closed (closed: stem down and the body shaded dark, as for a normally closed
+  valve). Control valve: fail closed or fail open (the positioner tubing goes to the lower or upper diaphragm casing),
+  positioner, top handwheel. The options are kept on the item and show in the bill of materials.
+- To change a dimension or add a size, edit the tables at the top of `app/valves.js`.
 
 ## Adding a product
 

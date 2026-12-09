@@ -114,7 +114,10 @@ def trace(pdf, page_no, clip, outline_lw, drop=(), keep_thin=True, inside_frac=0
     return assemble(thick, thin, clip, keep_thin, inside_frac, close)
 
 
-def assemble(thick, thin, clip, keep_thin=True, inside_frac=0.92, close=3, px=None):
+def assemble(thick, thin, clip, keep_thin=True, inside_frac=0.92, close=3, px=None, holes=None):
+    """holes: points (drawing units) inside enclosed areas that are open air, not metal (the gaps between handwheel
+    spokes). Each area is cut out of the silhouette; the fill then has holes, wound the other way to the outline so a
+    nonzero fill leaves them empty. Without holes the result is as before (outer outlines only)."""
     PX = px or globals()['PX']
     x0, y0, x1, y1 = clip
     W, H = int((x1-x0)*PX), int((y1-y0)*PX)
@@ -133,6 +136,14 @@ def assemble(thick, thin, clip, keep_thin=True, inside_frac=0.92, close=3, px=No
     sil = np.where(ff == 128, 0, 255).astype(np.uint8)
     sil = cv2.erode(sil, k)                              # undo the dilation
     sil = cv2.bitwise_or(sil, img)
+    for hx, hy in holes or ():
+        sx, sy = int(round((hx - x0) * PX)), int(round((hy - y0) * PX))
+        if not (0 <= sx < W and 0 <= sy < H) or wall[sy, sx]:
+            raise ValueError(f"hole seed {hx}, {hy} is on a line or outside the drawing")
+        reg = np.zeros((H + 2, W + 2), np.uint8)
+        cv2.floodFill(wall.copy(), reg, (sx, sy), 77, flags=4 | (255 << 8) | cv2.FLOODFILL_MASK_ONLY)
+        reg = cv2.dilate(reg[1:-1, 1:-1], k)                 # back out to the lines (the walls were thickened by k)
+        sil[(reg > 0) & (img == 0)] = 0
     inner = cv2.erode(sil, np.ones((3, 3), np.uint8))
 
     kept = []
@@ -149,12 +160,19 @@ def assemble(thick, thin, clip, keep_thin=True, inside_frac=0.92, close=3, px=No
             if inner[S[:, 1], S[:, 0]].mean() / 255 >= inside_frac:
                 kept.append((lw, segs))
 
-    cs, _ = cv2.findContours(sil, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if holes:
+        cs, hier = cv2.findContours(sil, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+        outer = [hier[0][i][3] < 0 for i in range(len(cs))]
+    else:
+        cs, _ = cv2.findContours(sil, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        outer = [True] * len(cs)
     polys = []
-    for c in cs:
+    for c, out in zip(cs, outer):
         if cv2.contourArea(c) < (PX*2)**2:
             continue
         c = cv2.approxPolyDP(c, 0.6, True)[:, 0, :].astype(float)
+        if holes and (cv2.contourArea(c.astype(np.float32), True) > 0) == out:
+            c = c[::-1]                                      # outlines one way round, holes the other
         polys.append((c / PX + (x0, y0)).round(3).tolist())
     ys, xs = np.nonzero(sil)
     bbox = [x0 + xs.min()/PX, y0 + ys.min()/PX, x0 + (xs.max()+1)/PX, y0 + (ys.max()+1)/PX]

@@ -137,6 +137,13 @@ PC_NOTE = ("Front view, handwheels facing you, flow left to right, the trap face
 # x -202.936, y 48.07. Measured: end faces x -202.936 / -78.936 (top view) -> 124 again; centreline y 48.07 (left view:
 # socket bore 27.2, through bore 17.8, boss 44); trap bolts 10.5 at x -140.94, y 73.32 / 22.82 (50.5 apart). Same body
 # and outline as the DN15; only the hub engraving differs (DN20 SW).
+# Open air between the handwheel spokes (Mason, 2026-12-09: "the handles are grey all the way through"). The silhouette
+# fills everything enclosed by lines, so these areas are cut out as holes, one point inside each (pack mm). Only the
+# sectors with nothing behind them: the sectors over the valve body stay filled. Found with a numbered map of the
+# enclosed areas (/home/claude/work/regions.py style). Front points work for both sizes (same body).
+PC_HOLES = {"front": [(-6.5, -26.0), (-8.7, 24.7), (130.4, -26.0), (132.6, 24.7)],   # top-left / bottom-left, each wheel
+            "top": [(-12.1, 61.4), (20.0, 79.0), (136.4, 61.3), (102.9, 80.4)],     # slivers, wheels seen at an angle
+            "side": [(76.4, -27.6), (81.9, 23.6)]}                                  # wheel face on
 PC_CAD = {'1/2"': Path(__file__).with_name("cad") / "PC4000-front.json",
           '3/4"': Path(__file__).with_name("cad") / "PC4000-DN20-front.json"}
 
@@ -147,12 +154,29 @@ def _pccad(self):
     pl = json.load(open(PC_CAD[self.size]))["polylines"]
     parts = [T.polyline(p) for p in pl if len(p) > 1]
     self.d = {"C (face to face)": 124, "Trap bolt spacing": 50.5}
-    _finish(self, parts, lw, {"in": (0.0, 0.0), "out": (124.0, 0.0), "trap behind": (62.0, 0.0)}, 1.0, close=6)
+    _finish(self, parts, lw, {"in": (0.0, 0.0), "out": (124.0, 0.0), "trap behind": (62.0, 0.0)}, 1.0, close=6, holes=PC_HOLES["front"])
+
+
+# PC4000 top and side views (2026-12-09) from the DN20 CAD's top and left DWGs (tools/cad/dwg/PC4000), used for both
+# sizes (the DN15 and DN20 bodies are the same, see above). Measured: top view body y -10.88..33.12 (44 boss), pipe axis
+# y 11.12, end faces x -202.94 / -78.94; trap face (raised strip x -163.44..-118.44) y 34.13, 23.01 from the axis, trap
+# bolts x -140.94. Left (side) view: pipe end on, axis x -11.12 y 48.07, trap face x -34.13. Third-angle like the front:
+# the back (trap face) is at the TOP of the top view and on the LEFT of the side view. Origins: top (-202.936, 11.12),
+# side (-11.12, 48.07). Side view: in and out are both the pipe axis (pipe into the page, no drop-inline).
+def _pccadview(self):
+    lw = 0.35
+    pl = json.load(open(Path(__file__).with_name("cad") / f"PC4000-DN20-{self.view}.json"))["polylines"]
+    parts = [T.polyline(p) for p in pl if len(p) > 1]
+    self.d = {"C (face to face)": 124} if self.view == "top" else {}
+    ports = ({"in": (0.0, 0.0), "out": (124.0, 0.0), "trap behind": (61.996, -23.01, 270.0)} if self.view == "top" else
+             {"in": (0.0, 0.0), "out": (0.0, 0.0), "trap behind": (-23.01, 0.0, 180.0)})
+    _finish(self, parts, lw, ports, 1.0, close=6, holes=PC_HOLES[self.view])
 
 
 DATA["PC4000"] = {
     "name": "PC4000", "type": "Pipeline connector, two piston isolation valves, front view", "ti": "TI-P128-33",
     "tracer": "pccad", "sizes": {'1/2"': {}, '3/4"': {}}, "variants": ["SW", "NPT"], "variantLabel": "Connection",
+    "views": ["front", "top", "side"],
     "note": "Front view from Spirax's 2D CAD of the PC4000 L-R DN15 1/2\" SW and DN20 3/4\" SW (visible edges only), 1:1. Handwheels face "
             "you, flow left to right, the trap face is on the back: the third connection point is mid length on the "
             "pipe centreline and a trap snapped there is drawn behind the connector. Face to face 124 (C on the TI). "
@@ -488,12 +512,15 @@ DATA["UPC-ST"] = {
 
 
 class Connector:
-    def __init__(self, model, size, variant=None):
+    def __init__(self, model, size, variant=None, view="front"):
         d = DATA[model]
-        self.model, self.size, self.variant = model, size, variant or d["variants"][0]
+        self.model, self.size, self.variant, self.view = model, size, variant or d["variants"][0], view
         self.dd = d
         sz = d["sizes"][size]
         self.d = dict(sz[self.variant] if self.variant in sz else sz)
+        if view != "front":
+            _pccadview(self)
+            return
         TRACERS[d.get("tracer", "sts")](self)
 
 

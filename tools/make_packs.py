@@ -12,7 +12,8 @@ A symbol is in millimetres, origin at the inlet connection on the pipe centrelin
     strokes [[line width, SVG path], ...]
     arrow   [polygon points, line width] or null
     dims    the TI table row for that size
-    ports   connection points [[x, y], ...]; a third value is a direction in degrees (strainer drain)
+    ports   connection points [[x, y], ...]; a third value is a direction in degrees (strainer drain, trap faces)
+    views   optional product key: ["front", "top", "side"]; symbols of the other views are keyed "ID|size|variant|view"
     behind  optional: indexes into ports; a product snapped to one of them is drawn under this one (port key "... behind")
 """
 import json, os, subprocess, sys
@@ -159,7 +160,11 @@ def build_traps(only=None):
         if only and only != model:
             continue
         syms = {f"{model}|{size}|{v}": parts(UN.Universal(model, size, v)) for size in d["sizes"] for v in d["variants"]}
+        for view in d.get("views", ["front"])[1:]:                # other views: "ID|size|variant|view"
+            syms.update({f"{model}|{size}|{v}|{view}": parts(UN.Universal(model, size, v, view)) for size in d["sizes"] for v in d["variants"]})
         extra = {"variantLabel": d["variantLabel"]} if "variantLabel" in d else {}
+        if "views" in d:
+            extra["views"] = d["views"]
         write_pack("steam-traps", "Steam traps", model,
                    dict(name=d["name"], type=d["type"], ti=d["ti"], sizes=list(d["sizes"]), variants=d["variants"],
                         sizeLabel=d.get("sizeLabel", "Size"), **extra,
@@ -284,7 +289,9 @@ def build_connectors(only=None):
         if only and only != model:
             continue
         syms = {f"{model}|{size}|{v}": parts(CO.Connector(model, size, v), dec=1) for size in d["sizes"] for v in d["variants"]}
-        extra = {k: d[k] for k in ("sizeLabel", "variantLabel") if k in d}
+        for view in d.get("views", ["front"])[1:]:                # other views: "ID|size|variant|view"
+            syms.update({f"{model}|{size}|{v}|{view}": parts(CO.Connector(model, size, v, view), dec=1) for size in d["sizes"] for v in d["variants"]})
+        extra = {k: d[k] for k in ("sizeLabel", "variantLabel", "views") if k in d}
         write_pack("connectors", "Pipeline connectors", model,
                    dict(name=d["name"], type=d["type"], ti=d["ti"], sizes=list(d["sizes"]), variants=d["variants"],
                         **extra, source=d.get("source", "Traced from the TI outline drawing"), note=d["note"]), syms)

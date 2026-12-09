@@ -138,7 +138,7 @@ const MATERIALS = [["cs", "Carbon steel", "#4b535e"], ["ss", "Stainless steel", 
 const matName = k => (MATERIALS.find(m => m[0] === k) || [0, ""])[1];
 const VARIANT_LABEL = { NPT: "NPT", screwed: "Screwed", flanged: "Flanged", toward: "Toward you", away: "Away from you" };
 const GRID = 5;
-const BUILD = "19";
+const BUILD = "20";
 const LOGO = window.SDG_LOGO || null;                       // vector Spirax Sarco logo, app/logo.js
 const STYLE0 = { shade: true, blackLines: false, units: "ftin", prec: 1, bg: "#ffffff" };
 function bgCol() { return /^#[0-9a-f]{6}$/i.test(doc.style.bg || "") ? doc.style.bg : "#ffffff"; }
@@ -370,8 +370,17 @@ function pal(color) {
 }
 
 // ---------------------------------------------------------------- geometry
+// Packs with more than one view (product.views, first = the default): the other views' symbols are keyed
+// "ID|size|variant|view" and the item keeps it.view. Items without a view, or with one the product doesn't have, show the
+// first view, so drawings from before views load as they were. The bill of materials ignores the view.
+const prodOf = id => (prodOf.m || (prodOf.m = new Map(LIB.products.map(p => [p.id, p])))).get(id);
+const VIEW_LABEL = { front: "Front", top: "Top", side: "Side", end: "End" };
+function symKey(it) {
+  const p = prodOf(it.product), v = p && p.views && p.views.includes(it.view) && it.view !== p.views[0] ? `|${it.view}` : "";
+  return `${it.product}|${it.size}|${it.variant}${v}`;
+}
 const symOf = it => EQ[it.product] ? eqSym(it.product, it.prm || {}, it.variant) : VLV[it.product] ? vlvSym(it.product, it.size, it.variant, it.o)
-  : lookup(`${it.product}|${it.size}|${it.variant}`);
+  : lookup(symKey(it));
 function symXform(it) {
   const s = symOf(it), cx = s.box[0] + s.box[2] / 2, cy = s.box[1] + s.box[3] / 2;
   const a = it.rot * Math.PI / 180, co = Math.cos(a), si = Math.sin(a), f = it.flip ? -1 : 1;
@@ -1152,6 +1161,9 @@ function panel() {
     $("variantRow").hidden = $("variants").hidden = vs.length < 2 && vs[0] === "-";
     $("variantLabel").textContent = p.variantLabel || "Connection";
     chipRow($("variants"), vs, tgt.variant, v => set("variant", v), v => VARIANT_LABEL[v] || (v[0].toUpperCase() + v.slice(1)));
+    // views of a pack (front / top / side ...): only products that have more than one
+    $("viewRow").hidden = $("views").hidden = !(p.views && p.views.length > 1);
+    if (p.views && p.views.length > 1) chipRow($("views"), p.views, p.views.includes(tgt.view) ? tgt.view : p.views[0], v => set("view", v), v => VIEW_LABEL[v] || v);
     chipRow($("symMat"), ["", ...MATERIALS.map(m => m[0])], tgt.mat || "", v => { tgt.mat = v; if (v) tgt.color = MATERIALS.find(m => m[0] === v)[2]; if (editing) commit(); else panel(); },
       v => v ? matName(v) : "None");
     swatches($("symColors"), tgt.color, v => set("color", v));
@@ -1185,7 +1197,7 @@ function panel() {
           o.view === "top" ? " Top view: looking down the stem, pipe left to right as in the front view." : "");
     }
     const s = p.eq ? eqSym(p.id, editing ? sel.prm || {} : ui.pick.prms[p.id], tgt.variant)
-      : p.vlv ? vlvSym(p.id, tgt.size, tgt.variant, editing ? sel.o : ui.pick.vo[p.id]) : lookup(`${tgt.product}|${tgt.size}|${tgt.variant}`);
+      : p.vlv ? vlvSym(p.id, tgt.size, tgt.variant, editing ? sel.o : ui.pick.vo[p.id]) : lookup(symKey(tgt));
     $("symArrow").checked = !!tgt.arrow; $("symArrowWrap").hidden = !(s && s.arrow);
     $("symArrow").onchange = e => set("arrow", e.target.checked);
     // TI dimensions in inches (to 1/16"); with "Show TI dimensions" on, each row says whether it is drawn on the product
@@ -1359,6 +1371,7 @@ function addProduct() {
     logo: !!k.logo, logoPos: k.logoPos, logoSize: k.logoSize };
   if (EQ[k.product]) it.prm = JSON.parse(JSON.stringify((k.prms && k.prms[k.product]) || eqDefaults(k.product)));
   if (VLV[k.product]) it.o = vlvOpts(k.product, k.vo && k.vo[k.product]);
+  const pv = prodOf(k.product); if (pv && pv.views && pv.views.includes(k.view) && k.view !== pv.views[0]) it.view = k.view;
   doc.items.push(it); snapSym(it); selectIds([it.id]); ui.tool = "select"; commit();
 }
 // Water level or flash steam clicked onto a pipe: fit it inside the bore of that run (Mason, 2026-11-20).

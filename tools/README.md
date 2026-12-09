@@ -584,3 +584,38 @@ previews. apptest.py also needs `playwright` and Chrome.
   - Next: views for traced packs. Needs an app change (a View row for packs: symbols keyed product|size|variant|view, or
     views as their own packs) and a source drawing per view: Spirax CAD zips (front / top / left DWG) first, TI end or plan
     views where the sheet has them (PPEC plan, FTC62 / FTC80 end, APT14 side).
+
+- Top and side views for traced packs, 2026-12-09 (Mason resent the CAD zips: USM90, UTDS90, UTDS46M, UTDS46M_WITH_BDV2,
+  UFT14, UFT32, PC4000; UTD52L was not in this batch, so it is still front only).
+  - The DWGs are now kept in tools/cad/dwg/<zip name>/ (not deployed: .vercelignore drops tools). Convert with LibreDWG as
+    above; the build took about 8 min on 2 cores.
+  - Pack format: product.views = ["front", "top", "side"]; the other views' symbols are keyed "ID|size|variant|view". The
+    app (symKey, prodOf, the #views chip row, it.view) falls back to the first view for an item with no view or one the
+    product lacks. make_packs builds the extra views for any universal.DATA / connectors.DATA entry with "views".
+  - Side = the CAD "left" DWG. Third-angle projection, same as the front: what faces you in the front view is at the
+    BOTTOM of the top view and on the RIGHT of the side view. So the trap units' connector side is bottom / right, and the
+    PC4000's trap face (its back) is top / left; a trap snapped there lines up as in the real assembly.
+  - Trap unit port: the outer face of the flange stack (the 67 / 66.5 plates) on the spigot axis, with a direction out of
+    the trap (top 90, side 0). Spigot and connector bolts stick out past it; the PC4000 trap point is "behind", so the
+    connector covers them. Origins in universal.py (`_cadview`), PC4000 in connectors.py (`_pccadview`): trap face 23.01
+    from the pipe axis, top view ports in (0, 0), out (124, 0), trap (62, -23.01, 270); side view in = out = (0, 0), trap
+    (-23.01, 0, 180). DN20 CAD used for both sizes. `parts()` now passes a third port value (direction) through for any port.
+  - Checks: front symbols of all seven packs identical to before. Pair test (/home/claude/work/pairview.py style): UFT32,
+    UFT14HC, UTDS46M, UTDS46M BDV2 put 2-3 mm off the PC4000 trap point in each view snap with 0.000 error, no turn, drawn
+    behind. PC4000 top view dropped into pipes drawn both ways (in upstream, flipped on the reversed pipe); side view does
+    not drop inline. USM90 / UTDS90 top and side are standalone (the PC90 has no CAD views). apptest "Pipeline connectors"
+    and "Steam traps": no errors.
+  - Still front only: UTD52L (resend its DWGs), PC90 / PC90-BW and the UPC connectors (no CAD; a trap's top / side view has
+    nothing to snap to on those yet), and every TI-traced product.
+  - PC4000 handwheels see-through (Mason: "grey all the way through"): `assemble(..., holes=[points])` in ti_trace.py cuts
+    the enclosed areas round those points out of the silhouette and writes them as holes (wound the other way, so the
+    app's nonzero fill leaves them empty; RETR_CCOMP). Without holes it works as before, so no other pack changed.
+    `_finish(..., holes=)` passes them on. PC4000 points are in `PC_HOLES` (connectors.py): front 2 per wheel (the outer
+    sectors; the inner ones have the valve body behind them and stay filled), side 2, top 4 slivers. To find points for
+    another product: number the enclosed areas (/home/claude/work/regions.py: wall image as assemble builds it, connected
+    components, the most interior pixel of each) and pick the ones that are air. A point on a line raises an error.
+  - Floating blowdown valve on the PC4000 side view (Mason): the left DWG has the left edge of the blowdown valve neck
+    drawn twice; cad_extract joined the two copies into a there-and-back chain that simplified to a point, so the outline
+    had a gap and the silhouette fill leaked round the neck. cad_extract.py now keeps one copy of a repeated line. All
+    top / side JSONs re-extracted with it; the front JSONs were left as they were (their packs are unchanged). Check for
+    this kind of leak by eye on a large render: an island count does not catch it (the part is still joined).

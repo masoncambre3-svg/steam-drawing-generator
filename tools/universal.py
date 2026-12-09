@@ -35,10 +35,13 @@ _ch = {}
 
 
 class Universal:
-    def __init__(self, model, size, variant=None):
+    def __init__(self, model, size, variant=None, view="front"):
         d = DATA[model]
-        self.model, self.size, self.variant = model, size, variant or d["variants"][0]
+        self.model, self.size, self.variant, self.view = model, size, variant or d["variants"][0], view
         self.d = dict(d["sizes"][size])
+        if view != "front":
+            _cadview(self)
+            return
         if model in TRACERS:
             TRACERS[model](self)
             return
@@ -195,7 +198,7 @@ def _mapped(segs, f):
     return [(sg[0],) + tuple(f(p) for p in sg[1:]) for sg in segs]
 
 
-def _finish(self, parts, lw, ports, k, hidden=(), px=20, close=3):
+def _finish(self, parts, lw, ports, k, hidden=(), px=20, close=3, holes=()):
     """parts: seg lists already in mm. Silhouette, strokes, box and ports, as for UFT32.
     hidden: extra seg lists that close the silhouette where the TI leaves a gap (behind another part); not drawn.
     close: gap (px at px per mm) the silhouette bridges between line ends; raise it for drawings made of many short
@@ -204,7 +207,7 @@ def _finish(self, parts, lw, ports, k, hidden=(), px=20, close=3):
     P = np.vstack([T.flat(sg) for _, segs in thick for sg in segs])
     mg = 6
     c2 = (P[:, 0].min() - mg, P[:, 1].min() - mg, P[:, 0].max() + mg, P[:, 1].max() + mg)
-    g = T.assemble(thick, [], c2, px=px, close=close)
+    g = T.assemble(thick, [], c2, px=px, close=close, holes=holes)   # holes: open areas, see ti_trace.assemble
     self.fill = [[tuple(p) for p in poly] for poly in g["fill"]]
     self.strokes = [(w, [[sg[0]] + [tuple(p) for p in sg[1:]] for sg in segs]) for w, segs in g["outline"][:len(parts)]]
     m = lw / 2
@@ -652,3 +655,31 @@ def _utd52lcad(self):
     self.d = {"Flange": 67, "Cap top to centreline": 48.1, "Spigot face to body end": 67.7, "Bolt spacing": 50.8}
 
 TRACERS = {"UFT32": _uft32cad, "USM90": _cad90, "UTDS90": _cad90, "UTD52L": _utd52lcad, "UFT14HC": _uft14hccad, "UBP32": _ubp32, "UTDS46M": _utds46mcad, "UTDS46M-BDV2": _utds46mcad, "UIB45": _uib, "UIB30": _uib, "UIB30H": _uib}
+
+
+# Top and side views from the same Spirax CAD downloads as the front views (Mason, 2026-12-09: resent the zips; the
+# DWGs are now kept in tools/cad/dwg/). The CAD "left" DWG is the side view. Both use third-angle projection like the
+# front: the connector side of the trap (the side facing you in the front view) is at the BOTTOM of the top view and on
+# the RIGHT of the side view. The connection point is where the trap's flange stack meets the connector face, on the
+# spigot axis, with a direction pointing out of the trap toward the connector (top 90 = down the page, side 0 = right),
+# so a trap snapped onto the PC4000 top / side view's trap point turns to face it. The spigot and the connector bolts
+# stick out past that face into the connector; the PC4000 marks its trap point "behind", so the connector covers them.
+# Origins (CAD; x as the front view's for top, y as the front view's for side), face = outermost 67 / 66.5 plate:
+#   UFT32       top (-89.32, -17.16)  side (17.16, 121.03)    flange stack 4.16..17.16, spigot to 25.31
+#   UFT14HC     top (-89.32, -17.01)  side (17.01, 121.03)
+#   UTDS46M(+BDV2) top (37.79, -96.35) side (96.35, 11.25)     flange stack 83.35..96.35
+#   USM90 / UTDS90 top (0, 0)         side (0, 0)             flange -20..0, spigot to 3.8, bolt heads to 60
+CADV = {"UFT32": "UFT32", "UFT14HC": "UFT14HC", "UTDS46M": "UTDS46M", "UTDS46M-BDV2": "UTDS46M-BDV2", "USM90": "USM90",
+        "UTDS90": "UTDS90"}
+VIEW_DIR = {"top": 90.0, "side": 0.0}
+
+
+def _cadview(self):
+    lw = 0.35
+    pl = json.load(open(Path(__file__).with_name("cad") / f"{CADV[self.model]}-{self.view}.json"))["polylines"]
+    _finish(self, [T.polyline(p) for p in pl if len(p) > 1], lw, {"trap": (0.0, 0.0, VIEW_DIR[self.view])}, 1.0, close=6)
+    self.d = {}
+
+
+for _m in CADV:
+    DATA[_m]["views"] = ["front", "top", "side"]

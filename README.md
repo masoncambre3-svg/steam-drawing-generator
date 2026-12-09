@@ -82,6 +82,11 @@ They are under Valves, group "General" (the Spirax Sarco valves are in their own
   the real unit. Select one and drag the blue diamonds to stretch it. Hidden parts (tube bundle, coil in the tank,
   vessel wall inside the jacket) are dashed. Every nozzle is a connection point. To add another piece of equipment,
   add a builder and an entry to EQUIP in that file; app.js picks it up.
+- Product views: products with more than one view show a View row (Front / Top / Side) under the connection. So far the
+  universal trap units UFT32, UFT14HC, UTDS46M, UTDS46M BDV2, USM90, UTDS90 and the PC4000 connector, all from Spirax
+  CAD. Side is the CAD left view; on the PC4000 that is looking along the pipe (in and out at the centre). A trap's top or
+  side view snaps onto the PC4000's trap face in the same view and is drawn behind it. The bill of materials counts every
+  view as the same product. Old drawings open in the front view.
 - Pipe turns: "Threaded elbows" (ASME B16.11 Class 3000 forged elbows drawn at each turn, bigger than the pipe, and
   counted in the bill of materials) or "Welded bends" (long-radius bends). Pipes that have never been set use threaded up
   to 2" and welded above; threaded goes up to 4". Threaded 90° elbows and tees are also in Fittings.

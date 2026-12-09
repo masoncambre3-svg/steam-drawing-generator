@@ -42,7 +42,7 @@ def main():
     a = ap.parse_args()
     ox, oy = a.origin
     doc = ezdxf.readfile(a.dxf)
-    pieces = []
+    pieces, seen = [], set()
     for e in doc.modelspace():
         if e.dxf.layer != a.layer:
             continue
@@ -54,6 +54,12 @@ def main():
         else:
             continue
         P = [(round(x - ox, 3), round(-(y - oy), 3)) for x, y in P]
+        # the same line drawn twice (PC4000 left view, the blowdown valve neck) joins into a there-and-back chain that
+        # simplifies to a point, which opens a gap in the outline: keep one copy (2026-12-09)
+        sig = tuple(sorted([tuple(round(v, 2) for v in P[0]), tuple(round(v, 2) for v in P[-1])])) + (len(P), round(sum(x for x, _ in P), 1))
+        if sig in seen:
+            continue
+        seen.add(sig)
         if len(P) > 1 and P[0] != P[-1] or len(P) > 2:
             pieces.append(P)
     # join pieces end to end

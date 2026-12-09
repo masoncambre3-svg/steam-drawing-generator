@@ -33,7 +33,11 @@ LIB.products.push(
   { id: "REDC", name: "Concentric reducer", type: "Butt weld", ti: "ASME B16.9", family: "Fittings", sizes: FSIZES.slice(1), variantsFor: s => smaller(s, 4).reverse(), variantLabel: "Small end", fit: true },
   { id: "REDE", name: "Eccentric reducer", type: "Butt weld, flat on bottom as placed", ti: "ASME B16.9", family: "Fittings", sizes: FSIZES.slice(1), variantsFor: s => smaller(s, 4).reverse(), variantLabel: "Small end", fit: true },
   { id: "ELBOW90T", name: "90° elbow, threaded", type: "Threaded, Class 3000 forged", ti: "ASME B16.11", family: "Fittings", sizes: TSIZES, variantsFor: () => ["-"], fit: true },
-  { id: "TEET", name: "Tee, threaded", type: "Threaded, Class 3000 forged", ti: "ASME B16.11", family: "Fittings", sizes: TSIZES, variantsFor: () => ["-"], fit: true });
+  { id: "TEET", name: "Tee, threaded", type: "Threaded, Class 3000 forged", ti: "ASME B16.11", family: "Fittings", sizes: TSIZES, variantsFor: () => ["-"], fit: true },
+  // a pipe running into or out of the page (for end views): its OD as a circle, a dot coming toward you, a cross going
+  // away. Both connections at the centre. A drawing mark, not a part: left out of the bill of materials.
+  { id: "PIPEEND", name: "Pipe, end on", type: "Pipe running into or out of the page", ti: "", family: "Fittings", sizes: Object.keys(PIPE),
+    variantsFor: () => ["toward", "away"], variantLabel: "Direction", fit: true, nobom: true });
 // Gate, globe and control valves drawn from standard dimension tables (app/valves.js). Options (open or closed, fail
 // position, positioner, handwheel) are kept on the item as it.o and are part of the symbol key.
 const VLV = window.VALVES || {};
@@ -75,6 +79,12 @@ const FITS = {};
 function fitGeom(product, size, variant) {
   const od = PIPE[size][0], r = od / 2, lw = 0.5 + od * 0.008, f = v => v.toFixed(2);
   let d, ports, box, dims;
+  if (product === "PIPEEND") {
+    d = `M${f(-r)},0A${f(r)},${f(r)} 0 1 0 ${f(r)},0A${f(r)},${f(r)} 0 1 0 ${f(-r)},0Z`;
+    const k = r * 0.6, mark = variant === "toward" ? [r2(r * 0.32), "M0,0L0,0.01"] : [lw, `M${f(-k)},${f(-k)}L${f(k)},${f(k)}M${f(-k)},${f(k)}L${f(k)},${f(-k)}`];
+    return { box: [-r - lw / 2, -r - lw / 2, 2 * r + lw, 2 * r + lw], fill: d, strokes: [[lw, d], mark], arrow: null, ports: [[0, 0], [0, 0]], flat: true,
+      dims: { "Pipe OD": od }, dimLines: { "Pipe OD": [[-r, 0], [r, 0], [0, 1]] } };
+  }
   if (product === "ELBOW90T" || product === "TEET") {               // origin at the centre; ports at the thread ends
     const [A, , H] = THD[size], h = H / 2;
     if (product === "ELBOW90T") {
@@ -126,9 +136,9 @@ const PRESETS = [["Blue", "#3f86dc"], ["Light blue", "#8cc4f2"], ["Navy", "#1f3f
 // Materials: picking one sets the colour and is listed in the bill of materials (Mason, 2026-11-18)
 const MATERIALS = [["cs", "Carbon steel", "#4b535e"], ["ss", "Stainless steel", "#c5ccd5"], ["br", "Bronze", "#b07a3c"]];
 const matName = k => (MATERIALS.find(m => m[0] === k) || [0, ""])[1];
-const VARIANT_LABEL = { NPT: "NPT", screwed: "Screwed", flanged: "Flanged" };
+const VARIANT_LABEL = { NPT: "NPT", screwed: "Screwed", flanged: "Flanged", toward: "Toward you", away: "Away from you" };
 const GRID = 5;
-const BUILD = "18";
+const BUILD = "19";
 const LOGO = window.SDG_LOGO || null;                       // vector Spirax Sarco logo, app/logo.js
 const STYLE0 = { shade: true, blackLines: false, units: "ftin", prec: 1, bg: "#ffffff" };
 function bgCol() { return /^#[0-9a-f]{6}$/i.test(doc.style.bg || "") ? doc.style.bg : "#ffffff"; }
@@ -1170,7 +1180,9 @@ function panel() {
         const ch = document.createElement("div"); ch.className = "chips"; box.appendChild(r); box.appendChild(ch);
         chipRow(ch, fd.vals.map(v => v[0]), o[fd.k], v => { o[fd.k] = v; if (editing) { sel.o = Object.assign({}, o); commit(); } else panel(); }, v => fd.vals.find(q => q[0] === v)[1]);
       }
-      $("prodmeta").innerHTML = `<b>${esc(p.name)}</b> · ${esc(VLV[p.id].desc(tgt.variant, o))} · ${esc(VLV[p.id].std(tgt.variant))}. Heights and handwheels are typical.`;
+      $("prodmeta").innerHTML = `<b>${esc(p.name)}</b> · ${esc(VLV[p.id].desc(tgt.variant, o))} · ${esc(VLV[p.id].std(tgt.variant))}. Heights and handwheels are typical.` +
+        (o.view === "end" ? " End view: looking along the pipe, in and out are one point at the centre (use Fittings, Pipe end on, for the pipe)." :
+          o.view === "top" ? " Top view: looking down the stem, pipe left to right as in the front view." : "");
     }
     const s = p.eq ? eqSym(p.id, editing ? sel.prm || {} : ui.pick.prms[p.id], tgt.variant)
       : p.vlv ? vlvSym(p.id, tgt.size, tgt.variant, editing ? sel.o : ui.pick.vo[p.id]) : lookup(`${tgt.product}|${tgt.size}|${tgt.variant}`);
@@ -2057,7 +2069,7 @@ function bomRows() {
       continue;
     }
     if (it.type !== "sym" || !valid(it)) continue;
-    const q = LIB.products.find(p => p.id === it.product); if (!q) continue;
+    const q = LIB.products.find(p => p.id === it.product); if (!q || q.nobom) continue;
     if (q.eq) {
       if (!sh.equip) continue;
       const dims = Object.entries(symOf(it).dims || {}).slice(0, 2).map(([k, v]) => `${k} ${fmtLen(v, null, 1)}`).join(", ");

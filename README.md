@@ -46,6 +46,13 @@ They are under Valves, group "General" (the Spirax Sarco valves are in their own
 - Options: gate and globe shown open or closed (closed: stem down and the body shaded dark, as for a normally closed
   valve). Control valve: fail closed or fail open (the positioner tubing goes to the lower or upper diaphragm casing),
   positioner, top handwheel. The options are kept on the item and show in the bill of materials.
+- View: Front, Top or End, for every size, end and option.
+  - Top looks down the stem: handwheel (or actuator) as a circle, pipe left to right with the same connections as the
+    front view, so it drops into a pipe the same way.
+  - End looks along the pipe from the inlet: flange face with its bolt holes (or the hex end with the thread / socket),
+    stem up. In and out are one point at the pipe centre; put Fittings, "Pipe, end on" there for the pipe itself.
+  - All three are drawn from the same numbers, so they agree with each other. The bill of materials counts every view as
+    the same valve.
 - To change a dimension or add a size, edit the tables at the top of `app/valves.js`.
 
 ## Adding a product
@@ -116,4 +123,4 @@ They are under Valves, group "General" (the Spirax Sarco valves are in their own
 | Pumps | Pressure powered: PTF / PTF-SS (2" x 2", 3" x 2"), PTF Top Inlet (3" x 3"), PTF4 (4" x 4"), PPEC (1", 1-1/2"; iron / steel / 316 SS). Automatic pump traps: APT10, APT14 (screwed, PN16, ASME 150, JIS/KS 10), APT14HC, APT14SHC |
 | Separators | S5, S6 (1/2" to 2"), S4A (1/2" to 2" screwed/SW), S4A flanged (2-1/2" to 18") |
 | Manifolds | MSC condensate collection, MSD steam distribution (4, 8, 12, 16 stations, with or without stand) |
-| Fittings (built in) | 90° elbow, tee, concentric reducer, eccentric reducer (butt weld); 90° elbow and tee, threaded (Class 3000) |
+| Fittings (built in) | 90° elbow, tee, concentric reducer, eccentric reducer (butt weld); 90° elbow and tee, threaded (Class 3000); pipe end on (toward you: dot, away: cross; not in the bill of materials) |

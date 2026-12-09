@@ -561,3 +561,26 @@ previews. apptest.py also needs `playwright` and Chrome.
   of the inside height (from the bottom) the condensate reaches on the steam side (`clipY` splits a space at the
   level). Steam #ee6b5f, product #5fbf6a, condensate #4c93e2. Old drawings get the defaults (coloured, normal). The
   level is in the exchanger's own frame: right for a horizontal exchanger, not for one turned vertical.
+
+- Views of products, 2026-12-09 (Mason: "not every configuration will just be showing the front view if piping is going
+  in different directions"). Started with the general valves (app/valves.js), which are built in code, so every size gets
+  them at once:
+  - `VIEW` option (front / top / end) on GATE, GLOBE and CV, kept in `it.o` like the other valve options. Old drawings have
+    no view and load as front. `desc()` leaves the view out, so the bill of materials puts all views on one line.
+  - The builders draw the front view as before, keep their numbers in `g`, and hand off to `handTop` / `handEnd` /
+    `cvTop` / `cvEnd`. Front output was checked byte for byte against the previous build (384 symbols, no change).
+  - End view: origin at the pipe centre, both ports there (no direction, so no drop-inline; snapping works). Built from
+    the inlet: body behind, bonnet and top works, inlet flange (`flangeEnd`: bolt holes straddle the centrelines, as the
+    front view's hidden lines) or hex end (`bossEnd`, corner up so it is E high as in the front view) last. Yoke legs lie
+    along the pipe, so end on the near leg is one column hiding the gland and stem. Gate bodies and bonnet flanges are
+    wider across the pipe (1.1 OD + 40) than along it; globe ones are round. CV positioner shows behind the yoke; its
+    tubing and air port are behind the casing and not drawn.
+  - Top view: drawn from the lowest part up. Handwheel from above = spokes (3 / 4 / 5 by size) + rim as a ring with a
+    hole (`ring`: inner circle wound the other way; `add` takes several polygons). No thin lines in top views: strokes go
+    over every fill, and the handwheel covers most of the valve. Flange hidden bolt lines off (`flange(..., hid=false)`).
+  - Fittings "Pipe, end on" (PIPEEND): OD circle, dot toward / cross away, both ports at the centre, `nobom`.
+  - Tests: every valve, size, end, option and view built in the page (1,152 symbols, no errors); top view drops into a pipe
+    and cuts it, end view does not; pipe end snaps onto the end view point and a pipe on it follows when the valve moves.
+  - Next: views for traced packs. Needs an app change (a View row for packs: symbols keyed product|size|variant|view, or
+    views as their own packs) and a source drawing per view: Spirax CAD zips (front / top / left DWG) first, TI end or plan
+    views where the sheet has them (PPEC plan, FTC62 / FTC80 end, APT14 side).

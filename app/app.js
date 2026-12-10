@@ -138,7 +138,7 @@ const MATERIALS = [["cs", "Carbon steel", "#4b535e"], ["ss", "Stainless steel", 
 const matName = k => (MATERIALS.find(m => m[0] === k) || [0, ""])[1];
 const VARIANT_LABEL = { NPT: "NPT", screwed: "Screwed", flanged: "Flanged", toward: "Toward you", away: "Away from you" };
 const GRID = 5;
-const BUILD = "21";
+const BUILD = "22";
 let pipesStay0 = false; try { pipesStay0 = !!localStorage.getItem("sdg-pipes-stay"); } catch (e) {}
 const LOGO = window.SDG_LOGO || null;                       // vector Spirax Sarco logo, app/logo.js
 const STYLE0 = { shade: true, blackLines: false, units: "ftin", prec: 1, bg: "#ffffff" };
@@ -565,7 +565,11 @@ function behindIds(items) {
   if (bp.length) for (const it of items) if (it.type === "sym" && valid(it) && portsOf(it).some(p => bp.some(([id, q]) => id !== it.id && Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.5))) out.add(it.id);
   return out;
 }
-const backFirst = items => { const b = behindIds(items); return b.size ? [...items.filter(i => b.has(i.id)), ...items.filter(i => !b.has(i.id))] : items; };
+const backFirst0 = items => { const b = behindIds(items); return b.size ? [...items.filter(i => b.has(i.id)), ...items.filter(i => !b.has(i.id))] : items; };
+// Built-in fittings (elbows, tees, reducers, pipe end on) go down with the pipes, under every product, so a reducer on
+// either side of a valve sits behind both of its flanges whatever order they were placed in (Mason, 2026-12-10).
+const isFitItem = i => i.type === "sym" && !!(prodOf(i.product) || {}).fit;
+const backFirst = items => backFirst0([...items.filter(isFitItem), ...items.filter(i => !isFitItem(i))]);
 // Drawing order: shapes on the "back" layer, pipes, shapes "over pipes", products / text / arrows / dimensions,
 // pipe labels, shapes "in front", then the title block. Within a layer, shapes keep their order in doc.items.
 function renderAll() {

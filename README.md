@@ -103,6 +103,8 @@ They are under Valves, group "General" (the Spirax Sarco valves are in their own
 - Fittings (elbows, tees, reducers, pipe end on) never move a pipe: rotating, moving or mirroring one leaves every pipe
   as it is. They turn about their own centre (the corner of an elbow or tee, the middle of a reducer), so a fitting on a
   pipe corner stays on that corner.
+- Fittings are drawn with the pipes, under every product: a reducer, elbow or tee against a valve or trap always sits
+  behind its flange, whichever was placed first.
 - Move a product without its pipes: hold Ctrl (Cmd on a Mac) while dragging, or tick "Move without the pipes" in the
   product panel (remembered in this browser; untick it to go back). The pipes stay where they are; drag the product back
   onto a pipe end and it snaps and connects again.

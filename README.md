@@ -95,6 +95,17 @@ They are under Valves, group "General" (the Spirax Sarco valves are in their own
   dimensions that export. The table lists inches only and says which dimensions could not be located.
 - Page size: on a computer the page fills the window and the board takes what is left; smaller or shorter screens get a
   compact layout, and "Hide panel" (toolbar) gives the board the full width.
+- Rotate (R) a connected product: it turns about what it is connected to (the middle of its in and out when it is in a
+  line, its one connection when it hangs on a pipe end or another product), not about its middle, so it stays on the
+  line. A pipe whose connection now faces another way is re-routed with square turns and a short straight (about an
+  elbow long) into the connection from outside. Turning it again works from the pipe as you drew it, so R R R does not
+  pile up detours, a half turn in a line keeps the pipes as they were, and turning it back gives the pipe back.
+- Fittings (elbows, tees, reducers, pipe end on) never move a pipe: rotating, moving or mirroring one leaves every pipe
+  as it is. They turn about their own centre (the corner of an elbow or tee, the middle of a reducer), so a fitting on a
+  pipe corner stays on that corner.
+- Move a product without its pipes: hold Ctrl (Cmd on a Mac) while dragging, or tick "Move without the pipes" in the
+  product panel (remembered in this browser; untick it to go back). The pipes stay where they are; drag the product back
+  onto a pipe end and it snaps and connects again.
 - Pipe stays connected: a pipe end sitting on a product connection follows the product when it is moved, rotated,
   mirrored, resized or stretched. The run next to the product keeps its direction and the turn before it slides.
   A pipe you move or edit yourself is left where you put it. Changing a run length moves a product on the far end.

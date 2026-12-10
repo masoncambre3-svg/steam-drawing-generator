@@ -138,7 +138,8 @@ const MATERIALS = [["cs", "Carbon steel", "#4b535e"], ["ss", "Stainless steel", 
 const matName = k => (MATERIALS.find(m => m[0] === k) || [0, ""])[1];
 const VARIANT_LABEL = { NPT: "NPT", screwed: "Screwed", flanged: "Flanged", toward: "Toward you", away: "Away from you" };
 const GRID = 5;
-const BUILD = "20";
+const BUILD = "21";
+let pipesStay0 = false; try { pipesStay0 = !!localStorage.getItem("sdg-pipes-stay"); } catch (e) {}
 const LOGO = window.SDG_LOGO || null;                       // vector Spirax Sarco logo, app/logo.js
 const STYLE0 = { shade: true, blackLines: false, units: "ftin", prec: 1, bg: "#ffffff" };
 function bgCol() { return /^#[0-9a-f]{6}$/i.test(doc.style.bg || "") ? doc.style.bg : "#ffffff"; }
@@ -151,7 +152,7 @@ const LOGO_SIZE = { S: 0.3, M: 0.45, L: 0.65 };             // logo width as a s
 const SHEET0 = () => ({ frame: false, bom: false, nums: false, logo: true, pipe: true, equip: false, size: "M",
   f: { title: "", customer: "", site: "", dwg: "", rev: "", by: "", date: "", notes: "" } });
 let doc = { v: 1, style: Object.assign({}, STYLE0), sheet: SHEET0(), items: [] };
-const ui = { tool: "select", sel: null, set: [], draft: null, cursor: null, view: { cx: 0, cy: 0, s: 1.6 },
+const ui = { pipesStay: pipesStay0, tool: "select", sel: null, set: [], draft: null, cursor: null, view: { cx: 0, cy: 0, s: 1.6 },
   pick: { family: "Steam traps", product: "TD52", size: '3/4"', variant: "NPT", color: "#3f86dc", arrow: true, logo: false, logoPos: "center", logoSize: "M" },
   pipe: { nps: '3/4"', sch: 80, color: "#8d99a8", mat: "", label: true, cut: false, len: false },
   text: { text: "", size: 14, color: "#13233b" }, arrow: { color: "#13233b" }, dim: { mode: "aligned", color: "#13233b", size: 0 },
@@ -769,10 +770,13 @@ const CTOL = 0.6;                                          // mm: a pipe end thi
 const r2 = v => Math.round(v * 100) / 100;
 const near = (a, b, t) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= (t === undefined ? CTOL : t);
 let snap = null;
+// world direction of each connection of a product (degrees 0..360, null where it has none)
+const portAnglesW = it => symPortAngles(it).map(([, a]) => a === null ? null : ((worldAngle(it.rot, it.flip, a) % 360) + 360) % 360);
+const angEq = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180) < 0.5;
 function takeSnap() {
-  snap = { ports: new Map(), pipes: new Map(), auto: new Set() };
+  snap = { ports: new Map(), angles: new Map(), pipes: new Map(), auto: new Set() };
   for (const it of doc.items) {
-    if (it.type === "sym" && valid(it)) snap.ports.set(it.id, portsOf(it));
+    if (it.type === "sym" && valid(it)) { snap.ports.set(it.id, portsOf(it)); snap.angles.set(it.id, portAnglesW(it)); }
     else if (it.type === "pipe") snap.pipes.set(it.id, JSON.stringify(it.pts));
   }
 }
@@ -790,23 +794,44 @@ function reconnect() {
   const moved = [];
   for (const it of doc.items) {
     if (it.type !== "sym" || !valid(it)) continue;
+    if (isFit(it)) continue;                                // fittings never move pipe (Mason, 2026-12-09)
     const old = snap.ports.get(it.id); if (!old) continue;
-    const now = portsOf(it);
-    if (now.length !== old.length || now.some((p, i) => !near(p, old[i], 0.01))) moved.push({ old, now });
+    const now = portsOf(it), oa = snap.angles.get(it.id) || old.map(() => null), na = portAnglesW(it);
+    if (now.length !== old.length || now.some((p, i) => !near(p, old[i], 0.01)) ||
+      na.some((a, i) => (a === null) !== (oa[i] === null) || (a !== null && !angEq(a, oa[i])))) moved.push({ old, now, oa, na });
   }
   if (!moved.length && !snap.auto.size) return;
   for (const it of doc.items) {
     if (it.type !== "pipe") continue;
     const oj = snap.pipes.get(it.id); if (!oj) continue;
     if (JSON.stringify(it.pts) !== oj && !snap.auto.has(it.id)) continue;   // moved or edited by hand: leave it alone
-    const P = JSON.parse(oj), last = P.length - 1, to = [null, null];
+    const P = JSON.parse(oj), last = P.length - 1, to = [null, null], turn = [null, null];
     [0, last].forEach((ix, e) => {
       for (const m of moved) {
         const k = m.old.findIndex(q => near(q, P[ix])); if (k < 0) continue;
-        if (!m.now.some(q => near(q, P[ix]))) to[e] = m.now[k].slice(0, 2);  // (still on a connection after a mirror: stays)
+        // still on a connection facing the same way (a mirror, or turned 180 degrees in line): stays
+        if (m.now.some((q, i) => near(q, P[ix]) && (m.oa[k] === null || m.na[i] === null || angEq(m.na[i], m.oa[k])))) break;
+        // the connection now faces another way (the product was turned): re-route this end (Mason, 2026-12-09)
+        if (m.oa[k] !== null && m.na[k] !== null && !angEq(m.na[k], m.oa[k])) turn[e] = { E: m.now[k].slice(0, 2), ang: m.na[k] };
+        else to[e] = m.now[k].slice(0, 2);
         break;
       }
     });
+    if (turn[0] || turn[1]) {
+      // route from the pipe as it was before the product was first turned, so turning it again (R, R, R) does not pile
+      // up detours, and turning it back gives the pipe back
+      const rb = ROT_BASE.get(it.id), B = rb && JSON.stringify(rb.last) === oj ? rb.base : P;
+      let Q = B.map(p => p.slice());
+      if (to[0]) Q[0] = to[0]; if (to[1]) Q[Q.length - 1] = to[1];
+      [0, 1].forEach(e => {
+        if (!turn[e]) return;
+        const ix = e ? Q.length - 1 : 0, j = e ? Q.length - 2 : 1;
+        const out = Math.atan2(Q[j][1] - Q[ix][1], Q[j][0] - Q[ix][0]) * 180 / Math.PI;
+        if (portFacing(Q[ix], out)) return;                // that end already sits on a connection facing this pipe
+        Q = rerouteEnd(Q, e === 0, turn[e].E, turn[e].ang, it);
+      });
+      it.pts = Q.map(p => [r2(p[0]), r2(p[1])]); ROT_BASE.set(it.id, { base: B, last: it.pts }); snap.auto.add(it.id); continue;
+    }
     if (!to[0] && !to[1]) { if (snap.auto.has(it.id)) { it.pts = P; snap.auto.delete(it.id); } continue; }
     const d0 = to[0] && [to[0][0] - P[0][0], to[0][1] - P[0][1]], d1 = to[1] && [to[1][0] - P[last][0], to[1][1] - P[last][1]];
     if (d0 && d1 && near(d0, d1, 0.01)) it.pts = P.map(p => [r2(p[0] + d0[0]), r2(p[1] + d0[1])]);   // both ends: carry it
@@ -840,6 +865,56 @@ function reconnect() {
     }
     snap.auto.add(it.id);
   }
+}
+
+// A pipe end on a connection that now faces another way (the product was turned): keep the pipe up to the point before
+// that end and run from there with square turns to a short straight (about an elbow long) that comes straight into the
+// connection from outside, so the pipe never runs through the product. Of the routes tried, the one with fewest turns
+// that arrives from outside wins. Points in a straight line (and back-tracks) are merged.
+// built-in fittings (elbows, tees, reducers, pipe end on): turning, moving or mirroring one never moves a pipe, and it
+// turns about its own centre: the corner of an elbow or tee (its origin), the middle of a reducer
+const isFit = it => { const p = prodOf(it.product); return !!(p && p.fit); };
+const fitCentre = it => /^RED/.test(it.product) ? (P => [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2])(symOf(it).ports) : [0, 0];
+const ROT_BASE = new Map();                                // pipe id -> its points before a turned product re-routed it
+// a product connection at p (now) that faces direction ang, or has no direction
+const portFacing = (p, ang) => doc.items.some(q => q.type === "sym" && valid(q) &&
+  portsOf(q).some((r, i) => near(r, p) && (portAnglesW(q)[i] === null || angEq(portAnglesW(q)[i], ang))));
+function simplifyRun(Q) {
+  let P = Q.filter((p, i) => i === 0 || !near(p, Q[i - 1], 0.01)), ch = true;
+  while (ch && P.length > 2) {
+    ch = false;
+    for (let i = 1; i < P.length - 1; i++) {
+      const a = P[i - 1], b = P[i], c = P[i + 1], cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+      const la = Math.hypot(b[0] - a[0], b[1] - a[1]), lc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+      if (Math.abs(cr) <= 0.01 * la * lc + 1e-9 || near(a, c, 0.01)) { P.splice(i, 1); ch = true; break; }
+    }
+    P = P.filter((p, i) => i === 0 || !near(p, P[i - 1], 0.01));
+  }
+  return P;
+}
+function rerouteEnd(P, atStart, E, ang, pipe) {
+  const Q = atStart ? P.slice().reverse() : P.slice(); Q.pop();               // the end being moved is last
+  { const pr = Q[Q.length - 1], L = Math.hypot(E[0] - pr[0], E[1] - pr[1]), u0 = [Math.cos(ang * Math.PI / 180), Math.sin(ang * Math.PI / 180)];
+    if (near(P[atStart ? 0 : P.length - 1], E) && L > 0.01 && ((E[0] - pr[0]) * u0[0] + (E[1] - pr[1]) * u0[1]) / L < -0.99) return P; }
+  const od = PIPE[pipe.nps][0], c90 = pipeJoint(pipe) === "thd" && THD[pipe.nps] ? THD[pipe.nps][0] : ELBOW[pipe.nps] || 1.5 * od;
+  const stub = Math.max(c90 * 1.2, 2 * od), u = [Math.cos(ang * Math.PI / 180), Math.sin(ang * Math.PI / 180)];
+  const S = [E[0] + u[0] * stub, E[1] + u[1] * stub], A = Q[Q.length - 1], pv = [-u[1], u[0]];
+  const routes = [[[S[0], A[1]], S], [[A[0], S[1]], S]];
+  for (const sg of [1, -1]) {                                                  // round the side when straight in fails
+    const S2 = [S[0] + pv[0] * sg * 2 * stub, S[1] + pv[1] * sg * 2 * stub];
+    routes.push([[S2[0], A[1]], S2, S], [[A[0], S2[1]], S2, S]);
+  }
+  let best = null;
+  for (const r of routes) {
+    const R = simplifyRun([...Q, ...r, E]), pr = R[R.length - 2];
+    if (!pr) continue;
+    const L = Math.hypot(E[0] - pr[0], E[1] - pr[1]), ok = L > 0.01 && ((E[0] - pr[0]) * u[0] + (E[1] - pr[1]) * u[1]) / L < -0.99;
+    const len = R.slice(1).reduce((n, p, i) => n + Math.hypot(p[0] - R[i][0], p[1] - R[i][1]), 0);
+    const score = (ok ? 0 : 1e9) + R.length * 1e5 + len;
+    if (!best || score < best[0]) best = [score, R];
+  }
+  const R = best ? best[1] : [...Q, E];
+  return atStart ? R.reverse() : R;
 }
 
 // ---------------------------------------------------------------- drop a product onto a pipe
@@ -1199,6 +1274,8 @@ function panel() {
     const s = p.eq ? eqSym(p.id, editing ? sel.prm || {} : ui.pick.prms[p.id], tgt.variant)
       : p.vlv ? vlvSym(p.id, tgt.size, tgt.variant, editing ? sel.o : ui.pick.vo[p.id]) : lookup(symKey(tgt));
     $("symArrow").checked = !!tgt.arrow; $("symArrowWrap").hidden = !(s && s.arrow);
+    $("pipesStayWrap").hidden = !editing; $("pipesStay").checked = !!ui.pipesStay;
+    $("pipesStay").onchange = e => { ui.pipesStay = e.target.checked; try { localStorage.setItem("sdg-pipes-stay", ui.pipesStay ? "1" : ""); } catch (er) {} };
     $("symArrow").onchange = e => set("arrow", e.target.checked);
     // TI dimensions in inches (to 1/16"); with "Show TI dimensions" on, each row says whether it is drawn on the product
     const inch = mm => typeof mm === "number" ? fmtLen(mm, "in", 0.0625) : esc(mm);
@@ -1521,7 +1598,22 @@ function rotate(e) {
   const deg = e && e.shiftKey ? 45 : 90;
   const m = selItems(); if (m.length > 1) { rotateSet(m, deg); return; }
   const s = selected(); if (!s) return;
-  if (s.type === "sym") { s.rot = ((s.rot + deg) % 360 + 360) % 360; commit(); }
+  if (s.type === "sym" && isFit(s)) {
+    const c = fitCentre(s), a = symXform(s)(c);
+    s.rot = ((s.rot + deg) % 360 + 360) % 360;
+    const b = symXform(s)(c); s.x = r2(s.x + a[0] - b[0]); s.y = r2(s.y + a[1] - b[1]); commit(); return;
+  }
+  if (s.type === "sym") {
+    // turn about what it is connected to (Mason, 2026-12-09): in line, the middle of its two connections; on one pipe
+    // end or product, that connection; loose, its middle as before. The pipes re-route in reconnect().
+    const P0 = portsOf(s), conn = P0.map((p, i) => i).filter(i => doc.items.some(q => q.id !== s.id &&
+      (q.type === "pipe" ? near(q.pts[0], P0[i]) || near(q.pts[q.pts.length - 1], P0[i]) : q.type === "sym" && valid(q) && portsOf(q).some(r => near(r, P0[i])))));
+    const piv = P => conn.length >= 2 ? [(P[conn[0]][0] + P[conn[1]][0]) / 2, (P[conn[0]][1] + P[conn[1]][1]) / 2] : P[conn[0]];
+    const a = conn.length ? piv(P0) : null;
+    s.rot = ((s.rot + deg) % 360 + 360) % 360;
+    if (a) { const b = piv(portsOf(s)); s.x = r2(s.x + a[0] - b[0]); s.y = r2(s.y + a[1] - b[1]); }
+    commit();
+  }
   else if (s.type === "shape") { shapeTurn(s, deg); commit(); }
   else if (s.type === "pipe") {                           // 45 degrees about the first point
     const o = s.pts[0], c = Math.SQRT1_2;
@@ -1535,6 +1627,8 @@ function mirror() {
   const sp = symOf(s).ports, io = sp.length >= 2 && Math.abs(sp[1][1] - sp[0][1]) < 0.5 ? portsOf(s) : null;
   s.flip = !s.flip;
   if (io) { const n = portsOf(s); s.x = r2(s.x + io[0][0] - n[1][0]); s.y = r2(s.y + io[0][1] - n[1][1]); }   // in and out swap places
+  else if (isFit(s)) { const c = fitCentre(s), T0 = symXform(Object.assign({}, s, { flip: !s.flip })), a = T0(c), b = symXform(s)(c);
+    s.x = r2(s.x + a[0] - b[0]); s.y = r2(s.y + a[1] - b[1]); }              // an elbow flips about its corner
   commit();
 }
 
@@ -1620,7 +1714,9 @@ cv.addEventListener("pointerdown", e => {
       const att = attachedPipes(move.filter(i => i.type === "sym").map(i => i.id)), hid = hiddenMates(move);
       ui.drag = { kind: "move", id: move.length === 1 ? move[0].id : null, ids: move.map(i => i.id), start: w,
         orig: Object.fromEntries([...move, ...hid].map(i => [i.id, JSON.stringify(i)])), moved: false, extra: hid.map(i => i.id),
-        skip: new Set([...move.map(i => i.id), ...att]), free: move.length === 1 && !att.size && !hid.length && canInline(move[0]) };
+        skip: new Set([...move.map(i => i.id), ...att]), free: move.length === 1 && !att.size && !hid.length && canInline(move[0]),
+        // Ctrl / Cmd drag, or "Move without the pipes" ticked: the product goes, the pipes stay where they are (Mason, 2026-12-09)
+        detach: !!(e.ctrlKey || e.metaKey || ui.pipesStay) };
     }
     refresh();
     return;
@@ -1663,7 +1759,7 @@ cv.addEventListener("pointermove", e => {
     for (const p of mine) for (const t of targets) { const q = Math.hypot(t[0] - p[0], t[1] - p[1]); if (q < bd && !(lock === "x" && Math.abs(t[1] - p[1]) > 0.01) && !(lock === "y" && Math.abs(t[0] - p[0]) > 0.01)) { bd = q; best = [t[0] - p[0], t[1] - p[1]]; } }
     const sx = best ? dx + best[0] : lock === "y" ? 0 : gridSnap(dx), sy = best ? dy + best[1] : lock === "x" ? 0 : gridSnap(dy);
     items.forEach(it => shiftItem(it, JSON.parse(d.orig[it.id]), sx, sy));
-    moveExtras(d); reconnect(); d.moved = true; draw(); return;
+    moveExtras(d); if (!d.detach) reconnect(); d.moved = true; draw(); return;
   }
   const it = doc.items.find(i => i.id === d.id); if (!it) return;
   d.moved = true;
@@ -1701,7 +1797,7 @@ cv.addEventListener("pointermove", e => {
     }
     if (d.kind === "move") moveExtras(d);
   }
-  reconnect();
+  if (!(d.kind === "move" && d.detach)) reconnect();
   draw();
 });
 // hidden group members (see hiddenMates) follow the group by however far its first item moved
@@ -1738,6 +1834,8 @@ function endDrag() {
     for (const id of d.kind === "handle" ? [d.id] : d.ids) { const it = doc.items.find(i => i.id === id); if (it && it.type === "pipe") n += joinPipes(it); }
     joinNote(n);
   }
+  if (d && d.moved && d.kind === "move" && d.detach && snap)
+    for (const id of d.ids) { const it = doc.items.find(i => i.id === id); if (it && it.type === "sym" && valid(it)) { snap.ports.set(id, portsOf(it)); snap.angles.set(id, portAnglesW(it)); } }
   if (d && d.moved && d.kind !== "pan") commit(); else draw();
 }
 cv.addEventListener("pointerup", endDrag); cv.addEventListener("pointercancel", endDrag);

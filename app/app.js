@@ -1274,6 +1274,19 @@ function panel() {
       if (!editing) { ui.pick.vo = ui.pick.vo || {}; ui.pick.vo[p.id] = vlvOpts(p.id, ui.pick.vo[p.id]); }
       const o = editing ? (sel.o = vlvOpts(p.id, sel.o)) : ui.pick.vo[p.id], box = $("vlvOpts"); box.innerHTML = "";
       for (const fd of VLV[p.id].opts) {
+        if (fd.show && !fd.show(o)) continue;                                    // e.g. seal height only with a loop seal
+        if (fd.t === "len") {                                                    // a typed length (flash vessel seal height)
+          const r = document.createElement("div"); r.className = "row eq"; const inp = document.createElement("input");
+          r.innerHTML = `<label for="vo_${fd.k}"></label>`; r.querySelector("label").textContent = fd.label;
+          inp.type = "text"; inp.id = "vo_" + fd.k; inp.autocomplete = "off"; inp.value = fmtLen(o[fd.k], null, 0.0625);
+          inp.addEventListener("change", () => {
+            const v = parseLen(inp.value);
+            if (!v || isNaN(v)) { say(`"${inp.value}" isn't a length I can read. Try 36, 3'-0" or 900mm.`, "warn"); panel(); return; }
+            o[fd.k] = Math.max(fd.min, Math.min(fd.max, v)); if (editing) { sel.o = Object.assign({}, o); commit(); } else panel();
+          });
+          inp.addEventListener("keydown", e => { if (e.key === "Enter") inp.blur(); });
+          r.appendChild(inp); box.appendChild(r); continue;
+        }
         const r = document.createElement("div"); r.className = "row"; r.innerHTML = "<label></label>"; r.querySelector("label").textContent = fd.label;
         const ch = document.createElement("div"); ch.className = "chips"; box.appendChild(r); box.appendChild(ch);
         chipRow(ch, fd.vals.map(v => v[0]), o[fd.k], v => { o[fd.k] = v; if (editing) { sel.o = Object.assign({}, o); commit(); } else panel(); }, v => fd.vals.find(q => q[0] === v)[1]);

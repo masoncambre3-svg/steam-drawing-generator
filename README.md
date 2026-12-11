@@ -61,13 +61,19 @@ They are under Valves, group "General" (the Spirax Sarco valves are in their own
 Built like the valves: not traced, every size drawn from the tables at the top of the file. Family "Flash vessels".
 No Spirax TI was used. When the FV TI is attached, put its numbers in SHELL / TT / NOZ (or add the FV models as sizes).
 
-- Sizes: 6" to 24" shell (standard pipe OD and wall, ASME B36.10), 2:1 elliptical heads. Shell length, nozzle sizes,
+- Sizes: 6" to 24", 30" and 36" shell (standard pipe OD and wall, ASME B36.10), 2:1 elliptical heads. Shell length, nozzle sizes,
   nozzle projections and legs are typical values, and the panel says so.
 - Nozzles: condensate inlet on the side 60 % up the shell, flash steam outlet on the top head, condensate outlet on the
   bottom head, vent / safety valve tapping (NPT coupling) on the top head. Class 150 or 300 RF flanged (ASME B16.5,
   weld neck), or NPT couplings where every main nozzle is 2" or smaller (6" shell).
 - Options: View (front, top, side), Supports (four angle legs or none), Fluids (plain, or coloured: shell in section,
-  flash steam red over condensate blue, front view only). The bill of materials puts every view on one line.
+  flash steam red over condensate blue, front view only), Loop seal (none or on the condensate outlet). The bill of materials puts every view on one line.
+- Loop seal (option): U-seal on the condensate outlet, outlet-size pipe with long-radius bends (B16.9), mating weld neck
+  flange on a flanged outlet. Seal height is typed in the panel (default 36"); it is measured from the outlet centreline
+  to the centreline at the bottom of the U. The loop outlet sits below the vessel nozzle so the vessel drains, the riser
+  clears the legs (a straight piece goes in the bottom of the U when it has to), and the legs get longer so the U clears
+  the floor. The condensate outlet connection moves to the end of the loop. The bill of materials line names the seal
+  height; the loop pipe is not counted separately.
 - Four connections, so it does not drop into a pipe. Mirror (M) puts the inlet on the right.
 
 ## Adding a product
@@ -156,5 +162,5 @@ No Spirax TI was used. When the FV TI is attached, put its numbers in SHELL / TT
 | Pumps | Pressure powered: PTF / PTF-SS (2" x 2", 3" x 2"), PTF Top Inlet (3" x 3"), PTF4 (4" x 4"), PPEC (1", 1-1/2"; iron / steel / 316 SS). Automatic pump traps: APT10, APT14 (screwed, PN16, ASME 150, JIS/KS 10), APT14HC, APT14SHC |
 | Separators | S5, S6 (1/2" to 2"), S4A (1/2" to 2" screwed/SW), S4A flanged (2-1/2" to 18") |
 | Manifolds | MSC condensate collection, MSD steam distribution (4, 8, 12, 16 stations, with or without stand) |
-| Flash vessels (built in) | Vertical flash vessel, 6" to 24" shell, Class 150 / 300 flanged or NPT nozzles, legs or none, coloured cutaway option (typical dimensions) |
+| Flash vessels (built in) | Vertical flash vessel, 6" to 36" shell, Class 150 / 300 flanged or NPT nozzles, legs or none, coloured cutaway option (typical dimensions) |
 | Fittings (built in) | 90° elbow, tee, concentric reducer, eccentric reducer (butt weld); 90° elbow and tee, threaded (Class 3000); pipe end on (toward you: dot, away: cross; not in the bill of materials) |

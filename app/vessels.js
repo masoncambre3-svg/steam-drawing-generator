@@ -29,11 +29,11 @@
   const CPL = { '1/2"': 38, '3/4"': 46, '1"': 56, '1-1/4"': 62, '1-1/2"': 75, '2"': 84 };
   // ASME B16.5 flanges, mm: OD, thickness (without the 1.6 raised face), raised face OD, bolt circle, bolt hole, bolts
   const FL = {
-    150: { '1"': [108, 14.3, 51, 79.4, 15.9, 4], '1-1/2"': [127, 17.5, 73, 98.4, 15.9, 4], '2"': [152, 19.1, 92, 120.7, 19.1, 4],
+    150: { '1/2"': [89, 11.2, 35, 60.3, 15.9, 4], '3/4"': [98, 12.7, 43, 69.9, 15.9, 4], '1"': [108, 14.3, 51, 79.4, 15.9, 4], '1-1/2"': [127, 17.5, 73, 98.4, 15.9, 4], '2"': [152, 19.1, 92, 120.7, 19.1, 4],
       '2-1/2"': [178, 22.3, 105, 139.7, 19.1, 4], '3"': [191, 23.9, 127, 152.4, 19.1, 4], '4"': [229, 23.9, 157, 190.5, 19.1, 8],
       '6"': [279, 25.4, 216, 241.3, 22.2, 8], '8"': [343, 28.6, 270, 298.5, 22.2, 8], '10"': [406, 30.2, 324, 362.0, 25.4, 12],
       '12"': [483, 31.8, 381, 431.8, 25.4, 12], '14"': [533, 35.1, 413, 476.3, 28.6, 12] },
-    300: { '1"': [124, 17.5, 51, 88.9, 19.1, 4], '1-1/2"': [156, 20.6, 73, 114.3, 22.2, 4], '2"': [165, 22.3, 92, 127.0, 19.1, 8],
+    300: { '1/2"': [95, 14.3, 35, 66.7, 15.9, 4], '3/4"': [117, 15.9, 43, 82.6, 19.1, 4], '1"': [124, 17.5, 51, 88.9, 19.1, 4], '1-1/2"': [156, 20.6, 73, 114.3, 22.2, 4], '2"': [165, 22.3, 92, 127.0, 19.1, 8],
       '2-1/2"': [191, 25.4, 105, 149.2, 22.2, 8], '3"': [210, 28.6, 127, 168.3, 22.2, 8], '4"': [254, 31.8, 157, 200.0, 22.2, 8],
       '6"': [318, 36.5, 216, 269.9, 22.2, 12], '8"': [381, 41.3, 270, 330.2, 25.4, 12], '10"': [444, 47.6, 324, 387.4, 28.6, 16],
       '12"': [521, 50.8, 381, 450.8, 31.8, 16], '14"': [584, 53.8, 413, 514.4, 31.8, 20] }
@@ -43,11 +43,31 @@
   const PROJ = n => NOMMM(n) <= 102 ? 152 : NOMMM(n) <= 204 ? 203 : 254;
   const cls = v => v === "Class 300 RF" ? 300 : v === "Class 150 RF" ? 150 : 0;
   const ENDS_FL = ["Class 150 RF", "Class 300 RF"];
-  // screwed only where every main nozzle is 2" or smaller
-  const variantsFor = s => [...(NOZ[s].slice(0, 3).every(n => CPL[n]) ? ["NPT"] : []), ...ENDS_FL];
+  // screwed nozzles (2" and smaller) offered on shells up to 12"; first choice only where every standard nozzle is 2" or smaller
+  const variantsFor = s => NOZ[s].slice(0, 3).every(n => CPL[n]) ? ["NPT", ...ENDS_FL] : SIZES.indexOf(s) <= 3 ? [...ENDS_FL, "NPT"] : ENDS_FL;
+  // Connection sizes (Mason, 2026-12-11: "adjust size of the connections into and out of the flash vessel"). Each is
+  // "" (the table size for the shell) or a size picked in the panel. A main nozzle can be up to 60 % of the shell OD and
+  // must have a flange (or, NPT, a coupling) in the tables; the vent is an NPT coupling, 1/2" to 2". A pick that does not
+  // fit the shell or the nozzle type falls back to the standard size (NPT: the largest coupling at or under it).
+  const MAIN = ['1/2"', '3/4"', '1"', '1-1/2"', '2"', '2-1/2"', '3"', '4"', '6"', '8"', '10"', '12"', '14"'];
+  const VENTS = ['1/2"', '3/4"', '1"', '1-1/2"', '2"'];
+  const NKEYS = ["nIn", "nSt", "nCo", "nV"];
+  const allowed = (size, variant, i) => {
+    const D = SHELL[size][0], c = cls(variant);
+    return i === 3 ? VENTS.filter(n => CPL[n] <= 0.5 * D) : MAIN.filter(n => OD[n] <= 0.6 * D && (c ? FL[c][n] : CPL[n]));
+  };
+  function nozzles(size, variant, o) {
+    return NOZ[size].map((std, i) => {
+      const ok = allowed(size, variant, i), pick = o && o[NKEYS[i]];
+      if (pick && ok.includes(pick)) return pick;
+      if (ok.includes(std)) return std;
+      return ok.filter(n => NOMMM(n) <= NOMMM(std)).pop() || ok[0];
+    });
+  }
   const STEAM = "#ee6b5f", COND = "#4c93e2";
   // ASME B16.9 long-radius 90° elbow, centre to end, mm (loop seal bends)
-  const LR = { '1"': 38, '1-1/2"': 57, '2"': 76, '2-1/2"': 95, '3"': 114, '4"': 152 };
+  const LR = { '1/2"': 38, '3/4"': 29, '1"': 38, '1-1/4"': 48, '1-1/2"': 57, '2"': 76, '2-1/2"': 95, '3"': 114, '4"': 152, '6"': 229, '8"': 305,
+    '10"': 381, '12"': 457, '14"': 533 };
 
   // ------------------------------------------------------------ drawing helpers (as app/valves.js)
   const PI = Math.PI, r2 = v => Math.round(v * 100) / 100;
@@ -102,13 +122,15 @@
 
   // ------------------------------------------------------------ the numbers every view is drawn from
   function geom(size, variant, o) {
-    const [D, wt] = SHELL[size], R = D / 2, H = TT[size], hd = D / 4, [nIn, nSt, nCo, nV] = NOZ[size], c = cls(variant);
+    const [D, wt] = SHELL[size], R = D / 2, H = TT[size], hd = D / 4, [nIn, nSt, nCo, nV] = nozzles(size, variant, o), c = cls(variant);
     const ytt = -0.4 * H, ybt = 0.6 * H, yCt = ytt - hd, yCb = ybt + hd;        // tangent lines and head crowns
     const pj = n => c ? PROJ(n) : 45;
     const yST = yCt - pj(nSt), yCO = yCb + pj(nCo), xIn = -(R + pj(nIn));    // nozzle faces
-    const Hv = CPL[nV], xv = Math.max(OD[nSt] / 2 + Hv / 2 + 8, Math.min(0.32 * D, R - Hv / 2 - 0.04 * D));
+    const Hv = CPL[nV], vLo = OD[nSt] / 2 + Hv / 2 + 8, vHi = R - Hv / 2 - 0.04 * D, vSide = vLo > vHi;
+    const xv = vSide ? R + 45 : Math.max(vLo, Math.min(0.32 * D, vHi));
     const ysurf = x => ytt - hd * Math.sqrt(Math.max(0, 1 - (x / R) ** 2));    // top head surface
-    const yVF = ysurf(xv - Hv / 2) - 45;                                       // vent coupling face
+    const yv = ytt + Math.max(Hv, 0.06 * H);                                   // side vent height, just under the top seam
+    const yVF = vSide ? yv : ysurf(xv - Hv / 2) - 45;                          // vent coupling face (side vent: its centreline)
     let loop = null;
     if (o.loop === "outlet") {
       const Re = LR[nCo], r = OD[nCo] / 2;
@@ -123,7 +145,7 @@
       loop.xo = loop.X + Re + Math.max(150, 2 * Re);
     }
     const yLt = ybt - Math.min(0.25 * H, 1.6 * D), yFl = Math.max(yCO + 100, yCb + 450, loop ? loop.yB + loop.r + 100 : -Infinity);
-    return { D, wt, R, H, hd, nIn, nSt, nCo, nV, c, ytt, ybt, yCt, yCb, yST, yCO, xIn, Hv, xv, ysurf, yVF, w, xl, yLt, yFl, loop };
+    return { D, wt, R, H, hd, nIn, nSt, nCo, nV, c, ytt, ybt, yCt, yCb, yST, yCO, xIn, Hv, xv, vSide, ysurf, yVF, w, xl, yLt, yFl, loop };
   }
   // shell and both heads as one outline (heads 2:1 elliptical: depth D/4)
   const capsule = (R, hd, ytt, ybt) => [...arc(0, ytt, R, hd, PI, 2 * PI, 40), ...arc(0, ybt, R, hd, 0, PI, 40)];
@@ -166,7 +188,8 @@
     nozzle(b, [0, ytt], [0, -1], ytt - yST, nSt, c, true);                       // flash steam out
     nozzle(b, [0, ybt], [0, 1], yCO - ybt, nCo, c, true);                        // condensate out
     nozzle(b, [0, 0], [-1, 0], -xIn, nIn, c, true);                              // condensate in
-    nozzle(b, [xv, ytt], [0, -1], ytt - yVF, nV, 0, false);                      // vent / safety valve tapping
+    if (g.vSide) nozzle(b, [0, yVF], [1, 0], xv, nV, 0, false);                 // vent / safety valve tapping: on the shell
+    else nozzle(b, [xv, ytt], [0, -1], ytt - yVF, nV, 0, false);                 // or on the top head
     add(b, capsule(R, hd, ytt, ybt));
     if (cut) {
       const ri = R - wt, hi = hd - wt, yL = ybt - 0.15 * g.H;
@@ -176,14 +199,15 @@
       add(b, rect(-R - 0.5, -bore(nIn, 1), -ri + 0.5, bore(nIn, 1)), STEAM);
       add(b, rect(-bore(nSt, 1), yCt - 0.5, bore(nSt, 1), yCt + wt + 0.5), STEAM);
       add(b, rect(-bore(nCo, 1), yCb - wt - 0.5, bore(nCo, 1), yCb + 0.5), COND);
-      add(b, rect(xv - bore(nV, 1), ysurf(xv) - 0.5, xv + bore(nV, 1), ysurf(xv) + wt + 1.5), STEAM);
+      if (g.vSide) add(b, rect(R - wt - 0.5, yVF - bore(nV, 1), R + 0.5, yVF + bore(nV, 1)), STEAM);
+      else add(b, rect(xv - bore(nV, 1), ysurf(xv) - 0.5, xv + bore(nV, 1), ysurf(xv) + wt + 1.5), STEAM);
     } else {
       for (const y of [ytt, ybt]) b.thin.push([[-R, y], [R, y]]);               // head to shell seams
       if (legs) for (const s of [-1, 1]) leg(b, g, s);
     }
     const L = Math.min(0.3 * g.D, 140);
     return finish(b, g, o, {
-      ports: [[xIn, 0, 180], [0, yST, 270], g.loop ? [g.loop.xo, g.loop.yO, 0] : [0, yCO, 90], [xv, yVF, 270]],
+      ports: [[xIn, 0, 180], [0, yST, 270], g.loop ? [g.loop.xo, g.loop.yO, 0] : [0, yCO, 90], [xv, yVF, g.vSide ? 0 : 270]],
       arrowAt: [-R + 0.05 * g.D + L / 2, 0, L],
       dl: { "Shell OD": [[-R, ytt], [R, ytt], [0, -1]], "Shell, tangent to tangent (typical)": [[R, ytt], [R, ybt]],
         "Steam outlet face to condensate outlet face": [[R + 0.05 * g.D, yST], [R + 0.05 * g.D, yCO]],
@@ -205,10 +229,10 @@
     if (g.loop) { const { r, xo, X } = g.loop; add(b, rect(X, -r, xo, r)); add(b, circ(X, 0, r)); }   // riser and outlet run, below the vessel
     add(b, circ(0, 0, R));
     b.thin.push(closed(circ(0, 0, 0.8 * R)));                                     // where the head turns over (knuckle)
-    nozzleFace(b, xv, 0, nV, 0);
+    if (g.vSide) nozzle(b, [0, 0], [1, 0], xv, nV, 0, false); else nozzleFace(b, xv, 0, nV, 0);
     nozzleFace(b, 0, 0, nSt, c);
     return finish(b, g, o, {
-      ports: [[xIn, 0, 180], [0, 0, null], g.loop ? [g.loop.xo, 0, 0] : [0, 0, null], [xv, 0, null]], arrowAt: null,
+      ports: [[xIn, 0, 180], [0, 0, null], g.loop ? [g.loop.xo, 0, 0] : [0, 0, null], [xv, 0, g.vSide ? 0 : null]], arrowAt: null,
       dl: { "Shell OD": [[-R, 0], [R, 0], [0, 1]], "Inlet face to vessel centreline": [[xIn, 0], [0, 0]] }
     });
   }
@@ -216,8 +240,10 @@
   // ------------------------------------------------------------ side view: looking at the inlet, which faces you
   function side(g, o) {
     const { R, hd, nIn, nSt, nCo, nV, c, ytt, ybt, yST, yCO, yVF } = g, b = B(), legs = o.legs !== "none";
-    nozzle(b, [0, ytt], [0, -1], ytt - yVF, nV, 0, false);                       // vent, behind the steam outlet
-    b.thin.length = 0;                                                           // its thread lines would show through the outlet
+    if (!g.vSide) {                                                              // vent behind the steam outlet (a side vent is behind the shell)
+      nozzle(b, [0, ytt], [0, -1], ytt - yVF, nV, 0, false);
+      b.thin.length = 0;                                                         // its thread lines would show through the outlet
+    }
     nozzle(b, [0, ytt], [0, -1], ytt - yST, nSt, c, true);
     if (g.loop) {                                                                // edge on: the riser is behind the down leg, the outlet runs away
       const { r, yU, Re } = g.loop, keep = b.thin.length;
@@ -232,7 +258,7 @@
     if (legs) for (const s of [-1, 1]) leg(b, g, s);
     nozzleFace(b, 0, 0, nIn, c);
     return finish(b, g, o, {
-      ports: [[0, 0, null], [0, yST, 270], g.loop ? [0, g.loop.yO, null] : [0, yCO, 90], [0, yVF, 270]], arrowAt: null,
+      ports: [[0, 0, null], [0, yST, 270], g.loop ? [0, g.loop.yO, null] : [0, yCO, 90], [0, yVF, g.vSide ? null : 270]], arrowAt: null,
       dl: { "Shell OD": [[-R, ytt], [R, ytt], [0, -1]], "Steam outlet face to condensate outlet face": [[R + 0.05 * g.D, yST], [R + 0.05 * g.D, yCO]],
         "Inlet centre above bottom tangent": [[R, 0], [R, ybt]] }
     });
@@ -268,11 +294,16 @@
         { k: "legs", label: "Supports", vals: [["legs", "Legs"], ["none", "None"]] },
         { k: "fluids", label: "Fluids", vals: [["plain", "Plain"], ["coloured", "Coloured"]] },
         { k: "loop", label: "Loop seal", vals: [["none", "None"], ["outlet", "On condensate outlet"]] },
-        { k: "seal", label: "Seal height", t: "len", min: 150, max: 15000, show: o => o.loop === "outlet" }],
-      defaults: { view: "front", legs: "legs", fluids: "plain", loop: "none", seal: 914.4 },
+        { k: "seal", label: "Seal height", t: "len", min: 150, max: 15000, show: o => o.loop === "outlet" },
+        ...["Condensate inlet", "Flash steam outlet", "Condensate outlet", "Vent / SV tapping (NPT)"].map((label, i) => ({ k: NKEYS[i], label, t: "nps",
+          std: (s, v) => nozzles(s, v, null)[i], optsFor: (s, v) => allowed(s, v, i) }))],
+      defaults: { view: "front", legs: "legs", fluids: "plain", loop: "none", seal: 914.4, nIn: "", nSt: "", nCo: "", nV: "" },
       std: () => "Typical dimensions", build,
-      desc: (v, o) => `Flash vessel, vertical, ${cls(v) ? `Class ${cls(v)} RF flanged nozzles` : "NPT nozzles"}${o.legs === "none" ? "" : ", on legs"}` +
-        (o.loop === "outlet" ? `, ${Math.round(o.seal / 25.4)}" loop seal on the condensate outlet` : ""),
+      // the shell size comes third (the bill of materials passes it): the connection sizes are part of the description, so
+      // vessels with different connections get their own lines
+      desc: (v, o, s) => `Flash vessel, vertical, ${cls(v) ? `Class ${cls(v)} RF flanged nozzles` : "NPT nozzles"}` +
+        (SHELL[s] ? (n => `: ${n[0]} in, ${n[1]} flash steam out, ${n[2]} condensate out, ${n[3]} vent`)(nozzles(s, v, o)) : "") +
+        `${o.legs === "none" ? "" : ", on legs"}` + (o.loop === "outlet" ? `, ${Math.round(o.seal / 25.4)}" loop seal on the condensate outlet` : ""),
       meta: (v, o) => "Shell is standard pipe with 2:1 elliptical heads; height, nozzle sizes and legs are typical, not from a Spirax TI." +
         (o.view === "top" ? " Top view: looking down the vessel, inlet to the left; the outlets are points at the centre." :
           o.view === "side" ? " Side view: looking at the inlet, which is a point at the centre." :

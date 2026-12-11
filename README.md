@@ -74,6 +74,11 @@ No Spirax TI was used. When the FV TI is attached, put its numbers in SHELL / TT
   clears the legs (a straight piece goes in the bottom of the U when it has to), and the legs get longer so the U clears
   the floor. The condensate outlet connection moves to the end of the loop. The bill of materials line names the seal
   height; the loop pipe is not counted separately.
+- Connection sizes: each of the four (inlet, flash steam outlet, condensate outlet, vent) has a list in the panel,
+  "Standard" being the table size for the shell. Main nozzles 1/2" up to 60 % of the shell OD (14" max); vent 1/2" to 2"
+  NPT. NPT nozzles are offered on shells up to 12" (2" and smaller; standard sizes over 2" drop to 2"). When the vent will
+  not fit on the top head beside the steam outlet, it moves to the shell opposite the inlet, just under the top seam.
+  The sizes are part of the bill of materials description, so vessels with different connections get their own lines.
 - Four connections, so it does not drop into a pipe. Mirror (M) puts the inlet on the right.
 
 ## Adding a product

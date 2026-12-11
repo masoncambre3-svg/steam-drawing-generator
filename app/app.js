@@ -1275,6 +1275,16 @@ function panel() {
       const o = editing ? (sel.o = vlvOpts(p.id, sel.o)) : ui.pick.vo[p.id], box = $("vlvOpts"); box.innerHTML = "";
       for (const fd of VLV[p.id].opts) {
         if (fd.show && !fd.show(o)) continue;                                    // e.g. seal height only with a loop seal
+        if (fd.t === "nps") {                                                    // a size picked from a list, "" = the standard size
+          const r = document.createElement("div"); r.className = "row eq"; const inp = document.createElement("select");
+          r.innerHTML = `<label for="vo_${fd.k}"></label>`; r.querySelector("label").textContent = fd.label; inp.id = "vo_" + fd.k;
+          const list = fd.optsFor(tgt.size, tgt.variant), cur = list.includes(o[fd.k]) ? o[fd.k] : "";
+          [["", `Standard (${fd.std(tgt.size, tgt.variant)})`], ...list.map(n => [n, n])].forEach(([v, t]) => {
+            const op = document.createElement("option"); op.value = v; op.textContent = t; inp.appendChild(op); });
+          inp.value = cur;
+          inp.addEventListener("change", () => { inp.blur(); o[fd.k] = inp.value; if (editing) { sel.o = Object.assign({}, o); commit(); } else panel(); });
+          r.appendChild(inp); box.appendChild(r); continue;
+        }
         if (fd.t === "len") {                                                    // a typed length (flash vessel seal height)
           const r = document.createElement("div"); r.className = "row eq"; const inp = document.createElement("input");
           r.innerHTML = `<label for="vo_${fd.k}"></label>`; r.querySelector("label").textContent = fd.label;
@@ -1291,7 +1301,7 @@ function panel() {
         const ch = document.createElement("div"); ch.className = "chips"; box.appendChild(r); box.appendChild(ch);
         chipRow(ch, fd.vals.map(v => v[0]), o[fd.k], v => { o[fd.k] = v; if (editing) { sel.o = Object.assign({}, o); commit(); } else panel(); }, v => fd.vals.find(q => q[0] === v)[1]);
       }
-      $("prodmeta").innerHTML = `<b>${esc(p.name)}</b> · ${esc(VLV[p.id].desc(tgt.variant, o))} · ${esc(VLV[p.id].std(tgt.variant))}. ` +
+      $("prodmeta").innerHTML = `<b>${esc(p.name)}</b> · ${esc(VLV[p.id].desc(tgt.variant, o, tgt.size))} · ${esc(VLV[p.id].std(tgt.variant))}. ` +
         (VLV[p.id].meta ? esc(VLV[p.id].meta(tgt.variant, o)) : "Heights and handwheels are typical." + (o.view === "end" ? " End view: looking along the pipe, in and out are one point at the centre (use Fittings, Pipe end on, for the pipe)." :
           o.view === "top" ? " Top view: looking down the stem, pipe left to right as in the front view." : ""));
     }
@@ -2211,7 +2221,7 @@ function bomRows() {
       const k = `${it.product}|${it.variant}|${dims}`, r = eqs.get(k) || { kind: "eq", name: q.name, desc: dims, size: "", conn: it.variant === "-" ? "" : it.variant, mat: "", ti: "", qty: 0, ids: [], ord: [q.name] };
       r.qty++; r.ids.push(it.id); eqs.set(k, r); continue;
     }
-    const vd = q.vlv ? VLV[it.product].desc(it.variant, vlvOpts(it.product, it.o)) : null;
+    const vd = q.vlv ? VLV[it.product].desc(it.variant, vlvOpts(it.product, it.o), it.size) : null;
     const k = `${it.product}|${it.size}|${it.variant}|${it.mat || ""}${vd ? "|" + vd : ""}`;
     const r = prods.get(k) || { kind: "prod", name: q.name, desc: vd || q.type, size: it.size === "-" ? "" : it.size, conn: it.variant === "-" ? "" : it.variant, mat: matName(it.mat), ti: q.vlv ? VLV[it.product].std(it.variant) : q.ti || "",
       qty: 0, ids: [], ord: [fam.indexOf(q.family), q.name, q.sizes.indexOf(it.size), String(it.variant), matName(it.mat)] };

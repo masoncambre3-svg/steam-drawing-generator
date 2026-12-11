@@ -40,13 +40,19 @@ LIB.products.push(
     variantsFor: () => ["toward", "away"], variantLabel: "Direction", fit: true, nobom: true });
 // Gate, globe and control valves drawn from standard dimension tables (app/valves.js). Options (open or closed, fail
 // position, positioner, handwheel) are kept on the item as it.o and are part of the symbol key.
-const VLV = window.VALVES || {};
+// Flash vessels (app/vessels.js) are built the same way and go in their own family, after Separators.
+const VLV = Object.assign({}, window.VALVES || {}, window.VESSELS || {});
 if (Object.keys(VLV).length) {
-  if (!LIB.families.includes("Valves")) LIB.families.splice(LIB.families.indexOf("Fittings"), 0, "Valves");
+  const gen = Object.keys(window.VALVES || {});
+  if (gen.length && !LIB.families.includes("Valves")) LIB.families.splice(LIB.families.indexOf("Fittings"), 0, "Valves");
   const sx = LIB.products.filter(q => q.family === "Valves").map(q => q.id);
-  for (const [id, v] of Object.entries(VLV)) LIB.products.push({ id, name: v.name, type: v.type, ti: "ASME B16.10 / ISA-75.08", family: "Valves",
-    sizes: v.sizes, variantsFor: v.variantsFor, variantLabel: "Ends", vlv: true });
-  LIB.groups["Valves"] = [["General", Object.keys(VLV)], ...(sx.length ? [["Spirax Sarco", sx]] : [])];
+  for (const [id, v] of Object.entries(VLV)) {
+    const fam = v.family || "Valves";
+    if (!LIB.families.includes(fam)) { const at = LIB.families.indexOf("Separators"); LIB.families.splice(at >= 0 ? at + 1 : LIB.families.indexOf("Fittings"), 0, fam); }
+    LIB.products.push({ id, name: v.name, type: v.type, ti: v.ti || "ASME B16.10 / ISA-75.08", family: fam,
+      sizes: v.sizes, variantsFor: v.variantsFor, variantLabel: v.variantLabel || "Ends", sizeLabel: v.sizeLabel, vlv: true });
+  }
+  if (gen.length) LIB.groups["Valves"] = [["General", gen], ...(sx.length ? [["Spirax Sarco", sx]] : [])];
 }
 const vlvOpts = (id, o) => Object.assign({}, VLV[id].defaults, o || {});
 const VLVC = {}; let vlvN = 0;
@@ -138,7 +144,7 @@ const MATERIALS = [["cs", "Carbon steel", "#4b535e"], ["ss", "Stainless steel", 
 const matName = k => (MATERIALS.find(m => m[0] === k) || [0, ""])[1];
 const VARIANT_LABEL = { NPT: "NPT", screwed: "Screwed", flanged: "Flanged", toward: "Toward you", away: "Away from you" };
 const GRID = 5;
-const BUILD = "22";
+const BUILD = "23";
 let pipesStay0 = false; try { pipesStay0 = !!localStorage.getItem("sdg-pipes-stay"); } catch (e) {}
 const LOGO = window.SDG_LOGO || null;                       // vector Spirax Sarco logo, app/logo.js
 const STYLE0 = { shade: true, blackLines: false, units: "ftin", prec: 1, bg: "#ffffff" };
@@ -463,10 +469,11 @@ function symInner(s, color, arrow, rot, flip) {
     const R = (Math.abs(vx) * bw + Math.abs(vy) * bh) / 2, dk = pal("#3a4049"), f2 = v => v.toFixed(2);
     let o = `<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${f2(cx - vx * R)}" y1="${f2(cy - vy * R)}" x2="${f2(cx + vx * R)}" y2="${f2(cy + vy * R)}">` +
       `<stop offset="0" stop-color="${p.top}"/><stop offset="1" stop-color="${p.bot}"/></linearGradient></defs>`;
-    for (const [d, c] of s.seq) o += `<path d="${d}" fill="${c === "d" ? dk.mid : `url(#${gid})`}" stroke="${c === "d" ? dk.line : p.line}" stroke-width="${s.lw}" stroke-linejoin="round"/>`;
+    // a part's colour: "m" metal, "d" dark, or a fluid colour (#rrggbb, flash vessel cutaway) shaded like the equipment layers
+    for (const [d, c] of s.seq) o += `<path d="${d}" fill="${c === "d" ? dk.mid : c[0] === "#" ? layerFill(c) : `url(#${gid})`}" stroke="${c === "d" ? dk.line : p.line}" stroke-width="${s.lw}" stroke-linejoin="round"/>`;
     for (const [lw, d, dash] of s.strokes) o += `<path d="${d}" fill="none" stroke="${p.line}" stroke-width="${lw}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
     if (s.arrow && arrow) o += `<polygon points="${s.arrow[0]}" fill="${p.arrow}" stroke="${p.line}" stroke-width="${s.arrow[1]}" stroke-linejoin="round"/>`;
-    return o;
+    return (layerFill.defs ? `<defs>${layerFill.defs}</defs>` : "") + o;
   }
   let o = `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1" gradientTransform="rotate(${-rot * (flip ? -1 : 1)} .5 .5)">` +
     `<stop offset="0" stop-color="${p.top}"/><stop offset="1" stop-color="${p.bot}"/></linearGradient></defs>` +
@@ -1271,9 +1278,9 @@ function panel() {
         const ch = document.createElement("div"); ch.className = "chips"; box.appendChild(r); box.appendChild(ch);
         chipRow(ch, fd.vals.map(v => v[0]), o[fd.k], v => { o[fd.k] = v; if (editing) { sel.o = Object.assign({}, o); commit(); } else panel(); }, v => fd.vals.find(q => q[0] === v)[1]);
       }
-      $("prodmeta").innerHTML = `<b>${esc(p.name)}</b> · ${esc(VLV[p.id].desc(tgt.variant, o))} · ${esc(VLV[p.id].std(tgt.variant))}. Heights and handwheels are typical.` +
-        (o.view === "end" ? " End view: looking along the pipe, in and out are one point at the centre (use Fittings, Pipe end on, for the pipe)." :
-          o.view === "top" ? " Top view: looking down the stem, pipe left to right as in the front view." : "");
+      $("prodmeta").innerHTML = `<b>${esc(p.name)}</b> · ${esc(VLV[p.id].desc(tgt.variant, o))} · ${esc(VLV[p.id].std(tgt.variant))}. ` +
+        (VLV[p.id].meta ? esc(VLV[p.id].meta(tgt.variant, o)) : "Heights and handwheels are typical." + (o.view === "end" ? " End view: looking along the pipe, in and out are one point at the centre (use Fittings, Pipe end on, for the pipe)." :
+          o.view === "top" ? " Top view: looking down the stem, pipe left to right as in the front view." : ""));
     }
     const s = p.eq ? eqSym(p.id, editing ? sel.prm || {} : ui.pick.prms[p.id], tgt.variant)
       : p.vlv ? vlvSym(p.id, tgt.size, tgt.variant, editing ? sel.o : ui.pick.vo[p.id]) : lookup(symKey(tgt));

@@ -19,6 +19,7 @@ window.SDG = {
       try { await load("app/logo.js"); } catch (e) {}
       try { await load("app/equipment.js"); } catch (e) {}
       try { await load("app/valves.js"); } catch (e) {}
+      try { await load("app/vessels.js"); } catch (e) {}
       try { await load("app/shapes.js"); } catch (e) {}
       return load("app/app.js");
     })
